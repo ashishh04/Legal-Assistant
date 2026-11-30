@@ -181,12 +181,12 @@ function PlannedDashboards() {
           <Card key={d.id} className="flex flex-col p-6">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="text-[12.5px] font-semibold text-accent-ink">{d.id}</div>
-                <h3 className="mt-0.5 text-[16px] font-semibold text-ink">{d.name}</h3>
+                <div className="text-[11.5px] font-semibold uppercase tracking-[0.2em] text-accent-ink">{d.id}</div>
+                <h3 className="font-display mt-1 text-[22px] font-semibold leading-tight text-heading">{d.name}</h3>
               </div>
               <Chip>Coming soon</Chip>
             </div>
-            <p className="font-display mt-4 text-[17px] leading-snug text-ink-2">“{d.question}”</p>
+            <p className="font-display mt-4 text-[19px] italic leading-snug text-ink-2">“{d.question}”</p>
             <p className="mt-auto border-t border-line pt-3.5 text-[12.5px] text-muted">For {d.audience}</p>
           </Card>
         ))}

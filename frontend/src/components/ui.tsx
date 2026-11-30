@@ -15,35 +15,79 @@ export function Card({ className, children, ...rest }: React.HTMLAttributes<HTML
 
 export function PageHeader({ eyebrow, title, subtitle, actions }: { eyebrow?: ReactNode; title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-4 animate-fade-up">
+    <div className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-4 animate-fade-up">
       <div className="min-w-0">
-        {eyebrow && <div className="mb-2 text-[12.5px] font-medium text-muted">{eyebrow}</div>}
-        <h1 className="font-display text-[32px] font-[540] leading-[1.12] text-ink">{title}</h1>
-        {subtitle && <p className="mt-2 max-w-3xl text-[14.5px] leading-relaxed text-ink-2">{subtitle}</p>}
+        {eyebrow && <div className="eyebrow mb-3">{eyebrow}</div>}
+        <h1 className="font-display text-[38px] font-semibold leading-[1.05] text-heading">{title}</h1>
+        {subtitle && <p className="mt-2.5 max-w-3xl text-[14.5px] leading-relaxed text-ink-2">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
 
+/** A page's opening banner on chocolate, with a photograph on the right and a strip of foil beneath, in the manner of
+ *  the brand's site. The photograph is decoration (empty alt); the title and text carry the meaning. */
+export function HeroBanner({ eyebrow, title, subtitle, actions, image, imagePosition = "50% 50%" }: {
+  eyebrow?: ReactNode; title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; image: string; imagePosition?: string;
+}) {
+  return (
+    <section className="relative mb-8 overflow-hidden rounded-xl bg-brand text-on-brand shadow-raised animate-fade-up">
+      <img src={image} alt="" aria-hidden className="absolute inset-y-0 end-0 h-full w-full object-cover md:w-[56%]"
+        style={{ objectPosition: imagePosition }} />
+      <div aria-hidden className="hero-scrim absolute inset-0" />
+      <div className="relative min-h-[230px] px-7 pb-9 pt-8 sm:px-10">
+        <div className="min-w-0 max-w-[36rem]">
+          {eyebrow && <div className="eyebrow mb-3 text-brand-accent">{eyebrow}</div>}
+          <h1 className="font-display text-balance text-[38px] font-semibold leading-[1.05] text-on-brand sm:text-[44px]">{title}</h1>
+          {subtitle && <p className="mt-3 text-[15px] leading-relaxed text-on-brand/80">{subtitle}</p>}
+          {actions && <div className="mt-6 flex flex-wrap items-center gap-2">{actions}</div>}
+        </div>
+      </div>
+      <div aria-hidden className="foil-strip absolute inset-x-0 bottom-0 h-[3px]" />
+    </section>
+  );
+}
+
 // ---------- buttons ----------
-type Variant = "primary" | "secondary" | "ghost" | "inverse";
+/** danger: the button that confirms a deletion; danger-ghost: a quiet "Delete" that opens the confirmation. */
+type Variant = "primary" | "secondary" | "ghost" | "inverse" | "danger" | "danger-ghost";
 type Size = "sm" | "md" | "lg";
 
-/** Button looks, for links that act as buttons too. */
+/** Button looks, for links that act as buttons too. The primary action is gold foil with chocolate letters in spaced
+ *  capitals, as on the brand's own site; `inverse` is a gold outline for a brand (chocolate) surface. */
 export function buttonCls(variant: Variant = "secondary", size: Size = "md", className?: string) {
+  const caps = variant === "primary" || variant === "inverse";
+  const sizing = caps
+    ? { sm: "h-8 px-3 text-[11px]", md: "h-9 px-4 text-[11.5px]", lg: "h-11 px-6 text-[12.5px]" }[size]
+    : { sm: "h-8 px-2.5 text-[13px]", md: "h-9 px-3.5 text-[13.5px]", lg: "h-11 px-5 text-[14.5px]" }[size];
   return clsx(
-    "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium transition-colors",
+    "inline-flex items-center justify-center whitespace-nowrap rounded-sm transition-[color,background-color,background-position,border-color,box-shadow] duration-200",
     "disabled:cursor-not-allowed disabled:opacity-50",
-    size === "sm" && "h-8 px-2.5 text-[13px]",
-    size === "md" && "h-9 px-3.5 text-[13.5px]",
-    size === "lg" && "h-11 px-5 text-[14.5px]",
-    variant === "primary" && "bg-primary text-primary-ink shadow-card hover:bg-primary-hover",
-    variant === "inverse" && "bg-on-brand text-brand shadow-card hover:bg-white",  // on a brand surface
-    variant === "secondary" && "border border-line-strong bg-surface text-ink shadow-card hover:bg-surface-2",
+    caps ? "font-semibold uppercase" : "font-medium",
+    unlessGiven(`gap-2 ${sizing}${caps ? " tracking-[0.12em]" : ""}`, className),
+    variant === "primary" && "gold-foil text-primary-ink shadow-card hover:shadow-raised",
+    variant === "inverse" && "border border-brand-accent/70 text-on-brand hover:border-brand-accent hover:bg-brand-accent/10",
+    variant === "secondary" && "border border-line-strong bg-surface text-ink shadow-card hover:border-accent-line hover:bg-surface-2",
     variant === "ghost" && "text-ink-2 hover:bg-surface-3 hover:text-ink",
+    variant === "danger" && "bg-danger text-danger-ink shadow-card hover:bg-danger-hover",
+    variant === "danger-ghost" && "text-critical-ink hover:bg-critical-soft",
     className,
   );
+}
+
+/** The default height, padding, gap, text size and letter-spacing, minus any the caller sets itself: two utilities for
+ *  one property would leave the winner to the stylesheet's order. (Variant forms such as `max-sm:px-0` don't count.) */
+function unlessGiven(defaults: string, className?: string) {
+  if (!className) return defaults;
+  const given = (re: RegExp) => re.test(className);
+  return defaults.split(" ").filter((c) =>
+    c.startsWith("h-") ? !given(/(^|\s)h-/)
+      : c.startsWith("px-") ? !given(/(^|\s)px-/)
+        : c.startsWith("gap-") ? !given(/(^|\s)gap-/)
+          : c.startsWith("text-[") ? !given(/(^|\s)text-\[\d/)
+            : c.startsWith("tracking-") ? !given(/(^|\s)tracking-/)
+              : true).join(" ");
 }
 
 export function Button({ variant = "secondary", size = "md", icon: IconCmp, className, children, ...rest }:
@@ -170,7 +214,8 @@ export function Outcome({ outcome }: { outcome: string }) {
 }
 
 // ---------- people ----------
-const AVATAR_HUES = ["#2563eb", "#0f766e", "#4f46e5", "#7c3aed", "#0e7490", "#be185d", "#475569", "#15803d"];
+// Warm, muted tints that sit with the chocolate and gold: bronze, cocoa, sage, terracotta, plum, teal, taupe, sienna.
+const AVATAR_HUES = ["#a8741f", "#6b3d2e", "#3f7a5a", "#a34f39", "#6d5590", "#2f6f7a", "#7d6a4f", "#b0582c"];
 
 /** Initials on a tint picked from the name, so the same person is the same colour everywhere. */
 export function Avatar({ name, size = 36, className }: { name: string; size?: number; className?: string }) {
@@ -203,8 +248,8 @@ export function StatTile({ label, value, sub, status, className }:
   { label: ReactNode; value: ReactNode; sub?: ReactNode; status?: { kind: keyof typeof STATUS; text: string }; className?: string }) {
   return (
     <div className={clsx("flex min-w-0 flex-col bg-surface px-5 py-4", className)}>
-      <div className="text-[12.5px] font-medium text-muted">{label}</div>
-      <div className="tabular mt-1.5 text-[26px] font-semibold leading-none tracking-[-0.02em] text-ink">{value}</div>
+      <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">{label}</div>
+      <div className="font-display mt-2 text-[34px] font-semibold leading-none text-heading">{value}</div>
       {sub && <div className="mt-2 text-[12.5px] leading-snug text-ink-2">{sub}</div>}
       {status && <div className="mt-2.5"><StatusPill kind={status.kind}>{status.text}</StatusPill></div>}
     </div>
@@ -220,7 +265,7 @@ export function EmptyState({ icon: IconCmp, title, children, action, plain = fal
       <div className="grid size-12 place-items-center rounded-full border border-accent-line bg-accent-soft text-accent-ink">
         <IconCmp size={21} strokeWidth={1.7} />
       </div>
-      <div className="text-[16px] font-semibold text-ink">{title}</div>
+      <div className="font-display text-[21px] font-semibold leading-tight text-heading">{title}</div>
       {children && <div className="max-w-md text-[13.5px] leading-relaxed text-ink-2">{children}</div>}
       {action && <div className="mt-1">{action}</div>}
     </>
@@ -233,7 +278,7 @@ export function EmptyState({ icon: IconCmp, title, children, action, plain = fal
 export function SectionTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-      <h2 className="text-[15px] font-semibold text-ink">{children}</h2>
+      <h2 className="font-display text-[21px] font-semibold leading-tight text-heading">{children}</h2>
       {aside}
     </div>
   );

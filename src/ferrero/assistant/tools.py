@@ -291,7 +291,8 @@ class ToolBox:
         scope = f" in {case_id}" if case_id else ""
         if not self.principal.sees_documents:
             return ToolOutcome(NO_DOCUMENT_ACCESS, summary="No document access for this role")
-        hits = self.index.search(self.principal, query, case_id=case_id, doc_type=doc_type, language=language, limit=limit)
+        hits = self.index.search(self.principal, query, case_id=case_id, doc_type=doc_type, language=language, limit=limit,
+                                 hidden_cases=self.model.hidden_cases())
         if not hits:
             return ToolOutcome(f"No matching passages{scope} in the documents available to the signed-in user.",
                                summary=f"Searched documents{scope}: no matches")
@@ -302,7 +303,7 @@ class ToolBox:
         file_name = _text(args.get("file_name"), "file_name", required=True)
         if not self.principal.sees_documents:
             return ToolOutcome(NO_DOCUMENT_ACCESS, summary="No document access for this role")
-        found = self.index.document(self.principal, file_name)
+        found = self.index.document(self.principal, file_name, self.model.hidden_cases())
         if found is None:
             return ToolOutcome(f"No searchable document named {file_name} is available to the signed-in user.",
                                summary=f"Read {file_name}: not available")

@@ -115,7 +115,7 @@ export function Chat({ caseId = null, prompt = null, compact = false }: { caseId
         {messages.length === 0 ? (
           <div className={clsx("mx-auto flex max-w-2xl flex-col items-center text-center animate-fade-up", compact ? "pt-4" : "pt-6 lg:pt-10")}>
             <Monogram size={compact ? 46 : 54} />
-            <h2 className={clsx("font-display mt-5 font-[540] leading-tight text-ink", compact ? "text-[23px]" : "text-[28px]")}>
+            <h2 className={clsx("font-display mt-5 font-semibold leading-tight text-heading", compact ? "text-[27px]" : "text-[33px]")}>
               {conv?.case ? `Ask about ${conv.case.case_id}` : `How can I help, ${firstName}?`}
             </h2>
             <p className="mt-2.5 max-w-md text-[14px] leading-relaxed text-ink-2">

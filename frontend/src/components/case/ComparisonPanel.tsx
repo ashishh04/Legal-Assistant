@@ -1,12 +1,13 @@
 import clsx from "clsx";
 import { useEffect, useState, type ReactNode } from "react";
-import { Camera, ExternalLink, History, ImageOff, Info, Scale } from "lucide-react";
+import { Camera, ExternalLink, History, ImageOff, Info, Scale, Trash2 } from "lucide-react";
 import { api, recordsChanged } from "../../api";
 import { fmtDate, fmtDateTime } from "../../lib/format";
 import { useApi } from "../../lib/hooks";
 import { useToast } from "../../lib/toast";
 import { useSession } from "../../session";
 import type { CaseDetail, ComparisonData, ComparisonEntry, EvidenceItem, SimilarityResult } from "../../types";
+import { DeleteDialog } from "../DeleteDialog";
 import { Dialog } from "../Dialog";
 import { Field, FormError, FormSection, Segmented, TextArea, TextInput } from "../forms";
 import { Button, Card, EmptyState, SectionTitle, StatusPill } from "../ui";
@@ -20,7 +21,9 @@ export function ComparisonPanel({ c, onChanged, onAddPhoto }: { c: CaseDetail; o
   const { data, error, reload } = useApi<ComparisonData | null>(
     () => (user ? api.comparison(c.case_id) : Promise.resolve(null)), [user?.user_id, c.case_id, c.counts.audit, c.counts.evidence]);
   const [recording, setRecording] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [shown, setShown] = useState<string | null>(null);
+  const toast = useToast();
 
   if (error) return <Card className="p-6 text-[13.5px] text-critical-ink">The comparison couldn't be loaded. Please try again.</Card>;
   if (!data) return <div className="py-16 text-center text-[13.5px] text-muted">Loading the comparison…</div>;
@@ -82,7 +85,12 @@ export function ComparisonPanel({ c, onChanged, onAddPhoto }: { c: CaseDetail; o
 
       <div className="grid items-start gap-5 lg:grid-cols-3">
         <Card className="p-6 lg:col-span-2">
-          <SectionTitle aside={current && <span className="text-[12.5px] text-muted">{current.comparison_id}</span>}>Assessment</SectionTitle>
+          <SectionTitle aside={current && (
+            <span className="flex items-center gap-3">
+              <span className="text-[12.5px] text-muted">{current.comparison_id}</span>
+              {data.can_record && <Button variant="danger-ghost" size="sm" icon={Trash2} onClick={() => setDeleting(true)}>Delete</Button>}
+            </span>
+          )}>Assessment</SectionTitle>
           {current ? <Assessment entry={current} /> : (
             <EmptyState plain icon={Scale} title="Not assessed yet"
               action={data.can_record && mark ? <Button variant="primary" icon={Scale} onClick={() => setRecording(true)}>Record the comparison</Button> : undefined}>
@@ -113,6 +121,20 @@ export function ComparisonPanel({ c, onChanged, onAddPhoto }: { c: CaseDetail; o
       {recording && data.mark && (
         <ComparisonDialog c={c} data={data} onClose={() => setRecording(false)} onSaved={() => { setRecording(false); changed(); }} />
       )}
+      <DeleteDialog open={deleting && current != null} onClose={() => setDeleting(false)} title="Delete this assessment?"
+        subtitle={current ? `${current.comparison_id} · “${current.infringing_sign}”` : undefined} action="Delete assessment"
+        onDelete={async (reason) => {
+          if (!current) return;
+          const after = await api.deleteComparison(current.comparison_id, reason);
+          changed();
+          toast("success", after.current
+            ? `${current.comparison_id} deleted. ${after.current.comparison_id} is the current assessment again.`
+            : `${current.comparison_id} deleted.`);
+        }}>
+        {data.history.length > 1
+          ? "The assessment before it becomes the current one again."
+          : "The case will show no assessment until a new one is recorded."}
+      </DeleteDialog>
     </div>
   );
 }

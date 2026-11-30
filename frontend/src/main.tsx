@@ -2,8 +2,9 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import "./index.css";
-import { Monogram } from "./components/Brand";
+import { BrandBadge } from "./components/Brand";
 import { Shell } from "./components/Shell";
+import AdminDeleted from "./pages/AdminDeleted";
 import AdminUsers from "./pages/AdminUsers";
 import AssistantPage from "./pages/AssistantPage";
 import CaseDetail from "./pages/CaseDetail";
@@ -38,7 +39,7 @@ function Splash({ text }: { text?: string }) {
   return (
     <div className="grid h-full place-items-center bg-page px-6">
       <div className="flex flex-col items-center gap-5 text-center">
-        <Monogram size={52} />
+        <BrandBadge height={88} className="animate-fade-in" />
         <p className="max-w-xs text-[14px] leading-relaxed text-muted" role="status">{text ?? "Loading…"}</p>
       </div>
     </div>
@@ -63,6 +64,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="documents/:docId" element={<DocumentView />} />
               <Route path="dashboards" element={<Dashboards />} />
               <Route path="admin/users" element={<AdminUsers />} />
+              <Route path="admin/deleted" element={<AdminDeleted />} />
               <Route path="home" element={<Navigate to="/" replace />} />
               <Route path="*" element={<NotFound />} />
             </Route>

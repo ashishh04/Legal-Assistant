@@ -11,8 +11,8 @@ Passwords:
 - otherwise the starting password FERRERO_DEMO_PASSWORD applies, if set. With none of these the account can't sign in:
   there is no built-in default password.
 
-The administrator manages users (adds people, disables accounts, sets temporary passwords) and can switch into another
-user's view of the portal. The session then acts as that user, with exactly that user's access, and every change it
+The administrator manages users (adds people, changes and disables accounts, sets temporary passwords, deletes
+accounts and restores them) and can switch into another user's view of the portal. The session then acts as that user, with exactly that user's access, and every change it
 makes is recorded as "<administrator> as <user>". Every administrative action is logged (admin_log).
 
 A session is a random token in an HttpOnly cookie; only its SHA-256 is stored. It ends after FERRERO_SESSION_HOURS
@@ -34,7 +34,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from functools import cached_property
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from ..casemodel import CaseModel
 from ..config import Settings
@@ -120,6 +120,7 @@ class Auth:
         with self.store.connect() as conn:
             added = [dict(r) for r in conn.execute("SELECT * FROM directory_users ORDER BY user_id")]
             disabled = {r["user_id"] for r in conn.execute("SELECT user_id FROM disabled_users")} - {ADMIN_ID}
+            deleted = {r["user_id"] for r in conn.execute("SELECT user_id FROM deleted_users")} - {ADMIN_ID}
         accounts: dict[str, Account] = {**self._pack, ADMIN_ID: self.admin}
         for r in added:
             accounts[r["user_id"]] = Account(r["user_id"], r["full_name"], r["job_title"], r["entra_group"], r["email"],
@@ -128,10 +129,19 @@ class Auth:
             self.accounts = accounts
             self._by_email = {a.email.casefold(): a for a in accounts.values() if a.email}
             self.disabled = frozenset(disabled)
+            self.deleted = frozenset(deleted)
         extra = [self.admin] + [accounts[r["user_id"]] for r in added]
+        # a deleted account is no principal either: its name stays on the record, nothing else
         self.model.set_directory([{"user_id": a.user_id, "full_name": a.full_name, "job_title": a.job_title, "team": a.team,
                                    "country": a.country, "entra_group": a.entra_group, "email": a.email} for a in extra],
-                                 self.disabled)
+                                 self.disabled | self.deleted)
+
+    def _live_account(self, user_id: str) -> Account:
+        """An account the administrator can manage: it exists and has not been deleted."""
+        account = self.accounts.get((user_id or "").upper())
+        if account is None or account.user_id in self.deleted:
+            raise AuthError(f"There is no user {user_id}.", 404, "unknown_user")
+        return account
 
     @cached_property
     def _starting(self) -> str | None:
@@ -173,7 +183,8 @@ class Auth:
     def public_accounts(self) -> list[dict[str, str]]:
         """The accounts the sign-in page may list (FERRERO_LOGIN_SHOW_ACCOUNTS), without any password information."""
         return [{"user_id": a.user_id, "full_name": a.full_name, "job_title": a.job_title, "entra_group": a.entra_group,
-                 "email": a.email} for a in self.accounts.values() if a.user_id not in self.disabled]
+                 "email": a.email} for a in self.accounts.values()
+                if a.user_id not in self.disabled and a.user_id not in self.deleted]
 
     def profile(self, principal: Principal) -> dict[str, Any]:
         a = self.accounts.get(principal.user_id)
@@ -235,6 +246,9 @@ class Auth:
             self._fail(login, ip)
             self._log(login, account, ip, False, "wrong password" if account else "unknown name")
             raise AuthError(WRONG, 401, "bad_credentials")
+        if account.user_id in self.deleted:
+            self._log(login, account, ip, False, "deleted")
+            raise AuthError("This account has been deleted. Please contact your administrator.", 403, "deleted")
         if account.user_id in self.disabled:
             self._log(login, account, ip, False, "disabled")
             raise AuthError("This account has been disabled. Please contact your administrator.", 403, "disabled")
@@ -313,7 +327,7 @@ class Auth:
     def switch(self, token: str | None, user_id: str) -> Principal:
         admin = self._need_admin(self.own_principal(token))
         account = self.find(user_id or "")
-        if account is None:
+        if account is None or account.user_id in self.deleted:
             raise AuthError(f"There is no user {user_id}.", 404, "unknown_user")
         if account.user_id == ADMIN_ID:
             raise AuthError("Choose another user: this is your own account.", 400, "self")
@@ -355,6 +369,8 @@ class Auth:
             creds = {r["user_id"]: r["temporary"] for r in conn.execute("SELECT user_id, temporary FROM credentials")}
         out = []
         for a in sorted(self.accounts.values(), key=lambda a: (a.user_id != ADMIN_ID, a.source == "added", a.user_id)):
+            if a.user_id in self.deleted:
+                continue  # listed among the deleted items instead
             if a.user_id == ADMIN_ID:
                 password = "configured" if self.settings.admin_password else "not set"
             elif a.user_id in creds:
@@ -400,6 +416,8 @@ class Auth:
         if len(email) > 200 or not EMAIL.fullmatch(email):
             raise AuthError("Enter a valid work e-mail address.", 400, "invalid")
         if email.casefold() in self._by_email:
+            if self._by_email[email.casefold()].user_id in self.deleted:
+                raise AuthError(f"{email} belongs to a deleted account: restore it from Deleted items instead.", 409, "deleted")
             raise AuthError(f"There is already an account for {email}.", 409, "exists")
         password = data.get("password") or ""
         problem = password_problem(password, email=email, full_name=profile["full_name"])
@@ -424,9 +442,7 @@ class Auth:
     def update_user(self, principal: Principal, user_id: str, changes: dict[str, Any]) -> dict[str, Any]:
         """Change an added person's details or role, or turn anyone's access off and on."""
         admin = self._need_admin(principal)
-        account = self.accounts.get((user_id or "").upper())
-        if account is None:
-            raise AuthError(f"There is no user {user_id}.", 404, "unknown_user")
+        account = self._live_account(user_id)
         if account.user_id == ADMIN_ID:
             raise AuthError("The administrator's account is set in the server configuration.", 409, "managed")
         if not isinstance(changes, dict) or not changes:
@@ -465,9 +481,7 @@ class Auth:
     def set_temporary_password(self, principal: Principal, user_id: str, password: str) -> dict[str, Any]:
         """Give someone a temporary password (for example a new joiner, or a forgotten password); their sessions end."""
         admin = self._need_admin(principal)
-        account = self.accounts.get((user_id or "").upper())
-        if account is None:
-            raise AuthError(f"There is no user {user_id}.", 404, "unknown_user")
+        account = self._live_account(user_id)
         if account.user_id == ADMIN_ID:
             raise AuthError("The administrator's password is set in the server configuration.", 409, "managed")
         problem = password_problem(password or "", email=account.email, full_name=account.full_name)
@@ -477,6 +491,58 @@ class Auth:
         with self.store.connect() as conn:
             self._admin_log(conn, admin.user_id, "password.set", account.user_id, "Temporary password set")
         return self._entry(account.user_id)
+
+    def delete_user(self, principal: Principal, user_id: str, reason: str,
+                    owns: Callable[[str], dict[str, int]] | None = None) -> dict[str, Any]:
+        """Delete an account: the person leaves the users list and the sign-in page and can no longer sign in; their
+        name stays on the records they worked on. Whatever they still own must be handed over first (``owns``: open
+        cases and follow-ups). The administrator can restore the account."""
+        admin = self._need_admin(principal)
+        account = self._live_account(user_id)
+        if account.user_id == ADMIN_ID:
+            raise AuthError("The administrator's account is set in the server configuration.", 409, "managed")
+        reason = _text(reason, "The reason for deleting the account", 500, required=True)
+        held = owns(account.user_id) if owns else {}
+        if held.get("cases") or held.get("follow_ups"):
+            parts = [f"{n} open {'case' if n == 1 else 'cases'}" for n in [held.get("cases", 0)] if n]
+            parts += [f"{n} open {'follow-up' if n == 1 else 'follow-ups'}" for n in [held.get("follow_ups", 0)] if n]
+            raise AuthError(f"{account.full_name} still owns {' and '.join(parts)}. Give them to someone else first.",
+                            409, "still_owns")
+        with self.store.connect() as conn:
+            conn.execute("INSERT INTO deleted_users (user_id, deleted_by, deleted_at, reason) VALUES (?, ?, ?, ?)",
+                         (account.user_id, admin.user_id, _iso(_now()), reason))
+            conn.execute("DELETE FROM sessions WHERE user_id = ?", (account.user_id,))
+            conn.execute("UPDATE sessions SET acting_as = NULL WHERE acting_as = ?", (account.user_id,))
+            self._admin_log(conn, admin.user_id, "user.deleted", account.user_id, reason)
+        self.reload_directory()
+        return {"user_id": account.user_id, "deleted": True}
+
+    def deleted_accounts(self, principal: Principal) -> list[dict[str, Any]]:
+        """Deleted accounts, newest first (administrator)."""
+        self._need_admin(principal)
+        with self.store.connect() as conn:
+            rows = [dict(r) for r in conn.execute("SELECT * FROM deleted_users ORDER BY deleted_at DESC")]
+        out = []
+        for r in rows:
+            a = self.accounts.get(r["user_id"])
+            out.append({"user_id": r["user_id"], "full_name": a.full_name if a else r["user_id"],
+                        "job_title": a.job_title if a else "", "email": a.email if a else "",
+                        "entra_group": a.entra_group if a else "", "deleted_by": self.accounts[r["deleted_by"]].full_name
+                        if r["deleted_by"] in self.accounts else r["deleted_by"],
+                        "deleted_at": r["deleted_at"], "reason": r["reason"]})
+        return out
+
+    def restore_user(self, principal: Principal, user_id: str) -> dict[str, Any]:
+        """Bring a deleted account back, with the access it had."""
+        admin = self._need_admin(principal)
+        uid = (user_id or "").upper()
+        with self.store.connect() as conn:
+            gone = conn.execute("DELETE FROM deleted_users WHERE user_id = ?", (uid,)).rowcount
+            if not gone:
+                raise AuthError(f"{user_id} is not among the deleted accounts.", 404, "unknown_user")
+            self._admin_log(conn, admin.user_id, "user.restored", uid, None)
+        self.reload_directory()
+        return self._entry(uid)
 
     # ---------- passwords ----------
     def change_password(self, principal: Principal, current: str, new: str, keep_token: str | None) -> None:

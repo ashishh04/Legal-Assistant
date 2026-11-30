@@ -1,7 +1,8 @@
 """SQLite store for the case records (data/records/records.sqlite), with the append-only, hash-chained audit trail.
 
 Unlike the document index, this is not derived data: it is what users entered, so it is never rebuilt or migrated
-silently. The audit trail cannot be edited through SQLite (triggers refuse UPDATE and DELETE), and each entry's hash
+silently (new tables are only ever added, with CREATE TABLE IF NOT EXISTS). Deleting a record hides it (``deletions``);
+no row is erased. The audit trail cannot be edited through SQLite (triggers refuse UPDATE and DELETE), and each entry's hash
 covers its content and the previous entry's hash, so a changed, removed or reordered entry shows up in
 ``verify_chain`` even if someone edits the file directly.
 """
@@ -145,6 +146,26 @@ CREATE TABLE IF NOT EXISTS mark_comparisons (
 CREATE INDEX IF NOT EXISTS ix_comparisons_case ON mark_comparisons(case_id, seq);
 CREATE TRIGGER IF NOT EXISTS mark_comparisons_are_kept BEFORE DELETE ON mark_comparisons
 BEGIN SELECT RAISE(ABORT, 'comparisons are never deleted; record a new one instead'); END;
+
+-- Deleted records: a case, evidence, follow-up or trademark comparison a user deleted. Nothing is erased: the record,
+-- its file and its audit entries stay where they are, the app stops showing it, and the administrator can restore it
+-- (which removes the row here; both steps are in the audit trail).
+CREATE TABLE IF NOT EXISTS deletions (
+    kind        TEXT NOT NULL,       -- case | evidence | follow_up | comparison
+    ref_id      TEXT NOT NULL,       -- TM-2026-435, EVD-00003, FU-00002, CMP-00001
+    case_id     TEXT NOT NULL,
+    title       TEXT NOT NULL,       -- what it was, for the list of deleted items
+    deleted_by  TEXT NOT NULL,
+    deleted_at  TEXT NOT NULL,
+    reason      TEXT NOT NULL,
+    PRIMARY KEY (kind, ref_id)
+);
+
+-- Notifications a user cleared from their list. The notification row stays, so the reminder isn't sent again.
+CREATE TABLE IF NOT EXISTS dismissed_notifications (
+    seq           INTEGER PRIMARY KEY,   -- notifications.seq
+    dismissed_at  TEXT NOT NULL
+);
 
 -- The audit trail: one entry per material change, global sequence, each entry hash-chained to the one before.
 CREATE TABLE IF NOT EXISTS audit_log (

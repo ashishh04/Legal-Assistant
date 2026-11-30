@@ -1,7 +1,8 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter";
-@import "@fontsource-variable/fraunces/opsz.css";
-@import "@fontsource-variable/fraunces/opsz-italic.css";
+@import "@fontsource-variable/figtree";
+@import "@fontsource-variable/figtree/wght-italic.css";
+@import "@fontsource-variable/cormorant-infant";
+@import "@fontsource-variable/cormorant-infant/wght-italic.css";
 @import "@fontsource/ibm-plex-sans-arabic/400.css";
 @import "@fontsource/ibm-plex-sans-arabic/500.css";
 @import "@fontsource/ibm-plex-sans-arabic/600.css";
@@ -10,69 +11,85 @@
 
 /* ---------- tokens ----------
    The whole palette is here; components use the names, never a colour of their own.
-   Brand: deep navy carries the navigation and the public pages' panels; blue is the one interactive colour
-   (the primary action, links, the active page, the current step, focus); surfaces are white on a cool grey page.
-   Text: three slate inks, each at least 4.5:1 on the page and on cards.
+   The look follows the confectioner's own site (ferrerorocher.com): ivory and white surfaces, chocolate inks,
+   gold for what matters. Brand: dark chocolate carries the navigation and the brand panels, with gold on it.
+   Gold is the one interactive colour: the primary action is gold foil with chocolate letters; links, the active
+   page, the current step and focus use a deeper gold that stays readable on white. Titles are the Cormorant serif
+   in chocolate.
+   Text: three chocolate inks, each at least 4.5:1 on the page and on cards.
    State: four tones (good, warning, critical, info), each with an ink for text, a soft fill and a line. State is
    never colour alone: it always has an icon or a dot, and a label.
-   Data: the dataviz reference palette (validated against these surfaces).
+   Data: the dataviz reference palette (validated against these surfaces); single-series bars are gold.
    A region can ask for the light theme inside a dark page (data-theme="light"): the product picture on the
    public pages is always drawn light. */
 :root, [data-theme="light"] {
   color-scheme: light;
 
-  /* brand surfaces: the same in both themes (navigation and brand panels are always dark) */
-  --brand: #0b1f3a;
-  --brand-2: #12294a;
-  --brand-3: #1c3a63;
-  --brand-accent: #7fb2ff;       /* the highlight on a brand surface */
-  --on-brand: #f3f7fc;           /* text on a brand surface */
-  --on-brand-muted: #a3b3ca;
+  /* brand surfaces: the same in both themes (navigation and brand panels are always dark chocolate) */
+  --brand: #2b1a15;
+  --brand-2: #3a251d;
+  --brand-3: #4b3127;
+  --brand-accent: #d5ac5b;       /* gold on a brand surface */
+  --on-brand: #fbf6ec;           /* ivory text on a brand surface */
+  --on-brand-muted: #c3ad96;
   --on-brand-warning: #f2a541;   /* a warning on a brand surface */
-  --scrim: #0a1220;              /* behind dialogs and over photographs */
+  --scrim: #1a0f0b;              /* behind dialogs and over photographs */
 
-  --page: #f4f6fa;
+  --page: #f8f5ee;               /* ivory */
   --surface: #ffffff;
-  --surface-2: #f8fafc;
-  --surface-3: #edf1f6;
-  --ink: #0f1b2d;
-  --ink-2: #44546a;
-  --muted: #5d6b7e;
-  --line: #e2e7ee;
-  --line-strong: #cad3df;
+  --surface-2: #fcfaf5;
+  --surface-3: #f3ede2;
+  --ink: #2b1a15;
+  --ink-2: #5a463c;
+  --muted: #76604f;
+  --heading: #5c3327;            /* titles, in the brand's chocolate */
+  --line: #ece4d6;
+  --line-strong: #dccfb9;
 
-  --accent: #2563eb;
-  --accent-ink: #1d4ed8;
-  --accent-soft: #eff4ff;
-  --accent-line: #c9dafc;
-  --accent-contrast: #ffffff;    /* text on an accent fill */
+  --accent: #b07f35;             /* deep gold: focus, the active tab, the current step (marks, 3:1) */
+  --accent-ink: #8a5a1c;         /* gold text: links, eyebrows (4.5:1) */
+  --accent-soft: #f9f1e1;
+  --accent-line: #e8d4a8;
+  --accent-contrast: #2b1a15;    /* text on an accent fill */
 
-  --primary: #1d4ed8;
-  --primary-hover: #1a43bf;
-  --primary-ink: #ffffff;
+  --primary: #d5ac5b;            /* gold: the primary action (drawn as foil, see .gold-foil) */
+  --primary-hover: #c99d48;
+  --primary-ink: #3b2219;        /* chocolate letters on gold */
+
+  --danger: #b3261e;             /* the button that confirms a deletion (white on it: 6.4:1) */
+  --danger-hover: #971f18;
+  --danger-ink: #ffffff;
 
   --sidebar: var(--brand);
-  --sidebar-2: rgba(243, 247, 252, 0.08);
+  --sidebar-2: rgba(213, 172, 91, 0.1);
   --sidebar-ink: var(--on-brand);
   --sidebar-muted: var(--on-brand-muted);
-  --sidebar-line: rgba(243, 247, 252, 0.1);
+  --sidebar-line: rgba(251, 246, 236, 0.1);
 
-  --shadow-xs: 0 1px 2px rgba(15, 27, 45, 0.05);
-  --shadow-sm: 0 1px 2px rgba(15, 27, 45, 0.05), 0 3px 8px -2px rgba(15, 27, 45, 0.08);
-  --shadow-md: 0 6px 16px -4px rgba(15, 27, 45, 0.14), 0 2px 5px -2px rgba(15, 27, 45, 0.07);
-  --shadow-lg: 0 28px 64px -20px rgba(10, 18, 32, 0.36), 0 10px 20px -10px rgba(10, 18, 32, 0.16);
+  /* gold: the foil of the primary action, the hairlines and the quilted paper of the public pages */
+  --foil: linear-gradient(118deg, #f8e3ad 0%, #e8c47c 22%, #d5ac5b 40%, #f2d594 58%, #ddb56a 78%, #f8e3ad 100%);
+  --foil-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='16' viewBox='0 0 28 16'%3E%3Cg fill='%238a5a1c' fill-opacity='.09'%3E%3Cpath d='M14 2.4 23.5 8 14 13.6 4.5 8z'/%3E%3Cpath d='M0-5.6 9.5 0 0 5.6-9.5 0zM28-5.6 37.5 0 28 5.6 18.5 0zM0 10.4 9.5 16 0 21.6-9.5 16zM28 10.4 37.5 16 28 21.6 18.5 16z'/%3E%3C/g%3E%3C/svg%3E");
+  --quilt: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='16' viewBox='0 0 28 16'%3E%3Cg fill='%23c9a35a' fill-opacity='.085'%3E%3Cpath d='M14 2.4 23.5 8 14 13.6 4.5 8z'/%3E%3Cpath d='M0-5.6 9.5 0 0 5.6-9.5 0zM28-5.6 37.5 0 28 5.6 18.5 0zM0 10.4 9.5 16 0 21.6-9.5 16zM28 10.4 37.5 16 28 21.6 18.5 16z'/%3E%3C/g%3E%3C/svg%3E");
+  --quilt-dark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='16' viewBox='0 0 28 16'%3E%3Cg fill='%23d5ac5b' fill-opacity='.055'%3E%3Cpath d='M14 2.4 23.5 8 14 13.6 4.5 8z'/%3E%3Cpath d='M0-5.6 9.5 0 0 5.6-9.5 0zM28-5.6 37.5 0 28 5.6 18.5 0zM0 10.4 9.5 16 0 21.6-9.5 16zM28 10.4 37.5 16 28 21.6 18.5 16z'/%3E%3C/g%3E%3C/svg%3E");
+  --quilt-bg: #faf8f2;
+  --frame-line: #d5ac5b;
+
+  --shadow-xs: 0 1px 2px rgba(43, 26, 21, 0.05);
+  --shadow-sm: 0 1px 2px rgba(43, 26, 21, 0.05), 0 4px 10px -3px rgba(43, 26, 21, 0.08);
+  --shadow-md: 0 8px 20px -6px rgba(43, 26, 21, 0.16), 0 2px 6px -2px rgba(43, 26, 21, 0.08);
+  --shadow-lg: 0 30px 70px -22px rgba(26, 15, 11, 0.42), 0 12px 24px -12px rgba(26, 15, 11, 0.18);
 
   /* chart roles */
   --viz-surface: #ffffff;
-  --viz-grid: #e7ebf1;
-  --viz-axis: #c5cedb;
+  --viz-grid: #efe8dc;
+  --viz-axis: #d5c7b0;
   --series-1: #2a78d6;
   --series-2: #eb6834;
   --series-3: #1baf7a;
   --series-4: #eda100;
   --series-5: #e87ba4;
   --series-6: #008300;
-  --bar: #2563eb;
+  --bar: #b07f35;
 
   /* state */
   --good: #15845a;
@@ -80,9 +97,9 @@
   --good-soft: #e5f5ed;
   --good-line: #b5e0c9;
   --warning: #d97706;            /* the icon or dot */
-  --warning-ink: #1d2738;        /* text on the warning fill: slate, as dark amber text reads as brown */
-  --warning-soft: #fef3c7;
-  --warning-line: #f3d27a;
+  --warning-ink: #7a3d0a;
+  --warning-soft: #fef3c7;       /* a clear yellow, apart from the ivory and gold of the brand */
+  --warning-line: #f1d27b;
   --serious: #c2570c;
   --critical: #d6342a;
   --critical-ink: #b3261e;
@@ -96,69 +113,89 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --page: #0a111f;
-  --surface: #111b2e;
-  --surface-2: #162238;
-  --surface-3: #1e2c46;
-  --ink: #e9eef6;
-  --ink-2: #b7c3d6;
-  --muted: #8796ad;
-  --line: #1f2c44;
-  --line-strong: #314261;
+  --page: #120b08;
+  --surface: #1b120e;
+  --surface-2: #211712;
+  --surface-3: #2b1e17;
+  --ink: #f6eee3;
+  --ink-2: #d6c6b3;
+  --muted: #a8917c;
+  --heading: #ecd29c;
+  --line: #2e211a;
+  --line-strong: #47352a;
 
-  --accent: #6ea8ff;
-  --accent-ink: #9cc3ff;
-  --accent-soft: #213352;
-  --accent-line: #34517d;
-  --accent-contrast: #0a111f;
+  --accent: #d5ac5b;
+  --accent-ink: #e5c27b;
+  --accent-soft: #352819;
+  --accent-line: #574327;
+  --accent-contrast: #1b120e;
 
-  --primary: #356ae6;
-  --primary-hover: #2b5fdb;
-  --primary-ink: #ffffff;
+  --primary: #d5ac5b;
+  --primary-hover: #e1ba6c;
+  --primary-ink: #2b1a15;
 
-  --sidebar: #070c17;
-  --sidebar-2: rgba(243, 247, 252, 0.07);
-  --sidebar-line: rgba(243, 247, 252, 0.08);
+  --danger: #c43c33;             /* white on it: 4.9:1 */
+  --danger-hover: #a9322a;
+  --danger-ink: #ffffff;
 
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 3px 8px -2px rgba(0, 0, 0, 0.5);
-  --shadow-md: 0 6px 16px -4px rgba(0, 0, 0, 0.6), 0 2px 5px -2px rgba(0, 0, 0, 0.5);
-  --shadow-lg: 0 28px 64px -20px rgba(0, 0, 0, 0.85), 0 10px 20px -10px rgba(0, 0, 0, 0.6);
+  --sidebar: #140c09;
+  --sidebar-2: rgba(213, 172, 91, 0.09);
+  --sidebar-line: rgba(251, 246, 236, 0.08);
 
-  --viz-surface: #111b2e;
-  --viz-grid: #1f2c44;
-  --viz-axis: #314261;
+  --quilt: var(--quilt-dark);
+  --quilt-bg: #1b120e;
+  --frame-line: #b8924b;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45), 0 4px 10px -3px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 8px 20px -6px rgba(0, 0, 0, 0.65), 0 2px 6px -2px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 30px 70px -22px rgba(0, 0, 0, 0.9), 0 12px 24px -12px rgba(0, 0, 0, 0.6);
+
+  --viz-surface: #1b120e;
+  --viz-grid: #2e211a;
+  --viz-axis: #47352a;
   --series-1: #3987e5;
   --series-2: #d95926;
   --series-3: #199e70;
   --series-4: #c98500;
   --series-5: #d55181;
   --series-6: #008300;
-  --bar: #6ea8ff;
+  --bar: #bd9246;
 
-  /* soft fills and lines are the tone mixed into the card colour, so they stay neutral, never muddy */
+  /* soft fills and lines are the tone mixed into the card colour, so they stay clean on chocolate, never muddy */
   --good: #3fbf8a;
   --good-ink: #86dfb7;
-  --good-soft: #18343c;
-  --good-line: #21534d;
+  --good-soft: #202a1f;
+  --good-line: #274936;
   --warning: #f2a541;
   --warning-ink: #f8c77b;
-  --warning-soft: #2e2d30;
-  --warning-line: #594734;
+  --warning-soft: #392715;
+  --warning-line: #60411e;
   --serious: #f08a4b;
   --critical: #f0665c;
   --critical-ink: #f6a09a;
-  --critical-soft: #322635;
-  --critical-line: #61363f;
+  --critical-soft: #391e19;
+  --critical-line: #5f2d27;
   --info: #4fb3d1;
   --info-ink: #8fd3e8;
-  --info-soft: #1a3246;
-  --info-line: #264f65;
+  --info-soft: #1f2a2c;
+  --info-line: #2c464c;
+}
+
+/* Corners are nearly square, as on the brand's site: crisp hairlines rather than soft pills. */
+@theme {
+  --radius-xs: 1px;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --radius-2xl: 8px;
+  --radius-3xl: 12px;
 }
 
 @theme inline {
-  --font-sans: "Inter Variable", "IBM Plex Sans Arabic", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-  --font-display: "Fraunces Variable", "IBM Plex Sans Arabic", "Iowan Old Style", Georgia, serif;
+  --font-sans: "Figtree Variable", "IBM Plex Sans Arabic", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Cormorant Infant Variable", "IBM Plex Sans Arabic", Georgia, "Times New Roman", serif;
 
   --color-brand: var(--brand);
   --color-brand-2: var(--brand-2);
@@ -176,6 +213,7 @@
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
   --color-muted: var(--muted);
+  --color-heading: var(--heading);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-accent: var(--accent);
@@ -186,6 +224,9 @@
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
   --color-primary-ink: var(--primary-ink);
+  --color-danger: var(--danger);
+  --color-danger-hover: var(--danger-hover);
+  --color-danger-ink: var(--danger-ink);
   --color-sidebar: var(--sidebar);
   --color-sidebar-2: var(--sidebar-2);
   --color-sidebar-ink: var(--sidebar-ink);
@@ -222,17 +263,14 @@ body {
   background: var(--page);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-feature-settings: "calt", "cv05", "cv08";
+  font-feature-settings: "kern", "calt";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
-::selection { background: var(--accent-line); color: var(--ink); }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--ink); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 .tabular { font-variant-numeric: tabular-nums; }
-
-/* The display face: page titles, case names, the public pages. Old-style proportions at text sizes, finer at large ones. */
-.font-display { font-optical-sizing: auto; font-feature-settings: "lnum", "kern"; letter-spacing: -0.012em; }
 
 /* thin, quiet scrollbars */
 * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
@@ -246,37 +284,128 @@ body {
 /* One caret for every select, in place of the browser's own. */
 .select-caret {
   appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235d6b7e' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2376604f' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 0.625rem center;
   background-size: 15px 15px;
 }
 [data-theme="dark"] .select-caret {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238796ad' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a8917c' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 .select-caret:disabled { opacity: 0.6; }
 select option { background: var(--surface); color: var(--ink); }
 
-/* ---------- brand surfaces (always dark: the navigation and the public pages' panels) ---------- */
+/* ---------- the brand's signatures (components: a utility on the same element still wins) ---------- */
+@layer components {
+  /* The display face: titles, case names, figures and the public pages. Lining figures, a touch tighter.
+     Never tabular: Cormorant's tabular figures are old-style (a "0" reads as an "o"), so a figure in this face stays
+     proportional even inside a .tabular parent. */
+  .font-display { font-feature-settings: "lnum", "kern"; font-variant-numeric: lining-nums proportional-nums; letter-spacing: -0.01em; }
+
+  /* A small gold label in spaced capitals above a title, after a short rule ("DISCOVER" on the brand's site). */
+  .eyebrow {
+    display: flex; align-items: center; gap: 12px;
+    font-size: 11.5px; font-weight: 600; line-height: 1.3; letter-spacing: 0.24em; text-transform: uppercase;
+    color: var(--accent-ink);
+  }
+  .eyebrow::before { content: ""; width: 28px; height: 1px; flex: none; background: currentColor; opacity: 0.55; }
+
+  /* Gold foil: the primary action. A slow sheen crosses it on hover. */
+  .gold-foil {
+    background-color: var(--primary);
+    background-image: var(--foil-texture), var(--foil);
+    background-size: 14px 8px, 220% 100%;
+    background-position: 0 0, 0% 50%;
+    transition: background-position 0.7s cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 0.2s ease, opacity 0.2s ease;
+  }
+  .gold-foil:hover:not(:disabled) { background-position: 0 0, 100% 50%; }
+  /* A plain strip of foil: under the brand's pictures, along the top of the workspace. */
+  .foil-strip { background-image: var(--foil); background-size: 100% 100%; }
+  .foil-top { background-image: var(--foil); background-size: 100% 2px; background-repeat: no-repeat; background-position: top; }
+
+  /* Gold lettering: light gold on chocolate; deep gold (3:1 at display sizes) on ivory. */
+  .gold-text, .gold-text-deep {
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    -webkit-box-decoration-break: clone; box-decoration-break: clone;
+  }
+  .gold-text { background-image: linear-gradient(180deg, #f3d99a 0%, #d5ac5b 55%, #c0903f 100%); }
+  .gold-text-deep { background-image: linear-gradient(180deg, #a3762f 0%, #8f6426 100%); }
+  [data-theme="dark"] .gold-text-deep { background-image: linear-gradient(180deg, #f3d99a 0%, #d5ac5b 55%, #c0903f 100%); }
+
+  /* A hairline gold frame with a diamond at its two left corners. */
+  .gold-frame { position: relative; border: 1px solid var(--frame-line); }
+  .gold-frame::before, .gold-frame::after {
+    content: ""; position: absolute; inset-inline-start: -4px; width: 7px; height: 7px;
+    background: var(--frame-line); transform: rotate(45deg);
+  }
+  .gold-frame::before { top: -4px; }
+  .gold-frame::after { bottom: -4px; }
+
+  /* A hairline that fades at both ends around a small diamond (put a .diamond inside). Colour: currentColor. */
+  .gold-rule { display: flex; align-items: center; gap: 8px; }
+  .gold-rule::before, .gold-rule::after { content: ""; flex: 1; height: 1px; }
+  .gold-rule::before { background: linear-gradient(90deg, transparent, currentColor); }
+  .gold-rule::after { background: linear-gradient(90deg, currentColor, transparent); }
+  .diamond { display: inline-block; flex: none; width: 6px; height: 6px; background: currentColor; transform: rotate(45deg); }
+
+  /* The quilted gold paper: ivory with faint diamonds (dark chocolate in the dark theme). */
+  .quilted { background-color: var(--quilt-bg); background-image: var(--quilt); background-size: 28px 16px; }
+}
+
+/* ---------- brand surfaces (always dark chocolate: the navigation and the brand panels) ---------- */
 .brand-surface {
   background-color: var(--brand);
   background-image:
-    radial-gradient(62% 78% at 92% -6%, rgba(72, 135, 255, 0.36), transparent 62%),
-    radial-gradient(70% 60% at -8% 108%, rgba(22, 104, 196, 0.28), transparent 66%),
-    linear-gradient(180deg, #0e2545 0%, #071426 100%);
+    radial-gradient(60% 70% at 88% -4%, rgba(213, 172, 91, 0.24), transparent 64%),
+    radial-gradient(70% 60% at -6% 106%, rgba(150, 98, 44, 0.26), transparent 68%),
+    var(--quilt-dark),
+    linear-gradient(180deg, #33201a 0%, #20130e 100%);
+  background-size: auto, auto, 28px 16px, auto;
+}
+/* The dark stage behind the product picture on the public page, lit like the brand's gold films. */
+.stage-surface {
+  background-color: #24150f;
+  background-image:
+    radial-gradient(52% 58% at 50% 44%, rgba(232, 196, 124, 0.4), transparent 70%),
+    radial-gradient(90% 80% at 50% 50%, rgba(120, 78, 38, 0.36), transparent 76%),
+    linear-gradient(160deg, #3b251a 0%, #1b100b 100%);
 }
 .sidebar-surface {
+  position: relative;
+  isolation: isolate;
   background-color: var(--sidebar);
   background-image:
-    radial-gradient(130% 34% at 0% 0%, rgba(96, 150, 255, 0.17), transparent 72%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.015), rgba(0, 0, 0, 0.16));
+    radial-gradient(130% 32% at 0% 0%, rgba(213, 172, 91, 0.15), transparent 72%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.012), rgba(0, 0, 0, 0.2));
 }
-/* A hairline that fades at both ends: under the brand in the sidebar. */
-.brand-rule { height: 1px; background: linear-gradient(90deg, transparent, rgba(127, 178, 255, 0.5) 18%, rgba(127, 178, 255, 0.5) 82%, transparent); }
+.sidebar-surface::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background-image: var(--quilt-dark); background-size: 28px 16px;
+  -webkit-mask-image: linear-gradient(180deg, #000, transparent 280px);
+  mask-image: linear-gradient(180deg, #000, transparent 280px);
+}
+
+/* ---------- photographs ---------- */
+/* Chocolate laid over a photograph so the text on it stays readable (ivory on these stays above 7:1). */
+.photo-scrim { background: color-mix(in srgb, var(--brand) 80%, transparent); }
+.photo-scrim-soft {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 55%, transparent) 0%, color-mix(in srgb, var(--brand) 88%, transparent) 100%);
+}
+/* A banner's photograph sits on the right; the chocolate fades into it from the text side. Narrow screens: even. */
+.hero-scrim { background: color-mix(in srgb, var(--brand) 84%, transparent); }
+@media (min-width: 768px) {
+  .hero-scrim {
+    background: linear-gradient(90deg, var(--brand) 0%, var(--brand) 36%,
+      color-mix(in srgb, var(--brand) 72%, transparent) 54%, color-mix(in srgb, var(--brand) 8%, transparent) 100%);
+  }
+}
+/* A photograph in a card leans in slowly when the card is hovered. */
+.photo-zoom { transition: transform 1.2s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.group:hover .photo-zoom { transform: scale(1.045); }
 
 /* ---------- motion ---------- */
 @keyframes fade-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.animate-fade-up { animation: fade-up 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.animate-fade-up { animation: fade-up 0.36s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 .animate-fade-in { animation: fade-in 0.18s ease-out both; }
 @keyframes pop-in { from { opacity: 0; transform: translateY(4px) scale(0.985); } to { opacity: 1; transform: none; } }
@@ -287,11 +416,13 @@ select option { background: var(--surface); color: var(--ink); }
 .thinking-dot { animation: pulse-dot 1.2s infinite ease-in-out; }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .skeleton {
-  border-radius: 6px;
+  border-radius: 3px;
   background: linear-gradient(90deg, var(--surface-3) 25%, var(--surface-2) 37%, var(--surface-3) 63%);
   background-size: 400% 100%;
   animation: shimmer 1.4s ease infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-up, .animate-fade-in, .animate-pop-in, .animate-slide-in, .thinking-dot, .skeleton { animation: none; }
+  .gold-foil, .photo-zoom { transition: none; }
+  .group:hover .photo-zoom { transform: none; }
 }

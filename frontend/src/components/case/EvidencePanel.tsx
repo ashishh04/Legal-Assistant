@@ -2,19 +2,46 @@ import clsx from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Camera, ChevronLeft, ChevronRight, CircleCheck, CloudUpload, Copy, Download, ExternalLink, FileImage, FileSpreadsheet,
-  FileText, Fingerprint, Landmark, Lock, Mail, MapPin, Pencil, Receipt, Scale, ShieldAlert, ShieldCheck, Undo2, X,
+  FileText, Fingerprint, Landmark, LoaderCircle, Lock, Mail, MapPin, Pencil, Receipt, Scale, ShieldAlert, ShieldCheck, Sparkles,
+  Trash2, Undo2, X,
 } from "lucide-react";
 import { api, recordsChanged, uploadEvidence } from "../../api";
 import { fmtBytes, fmtDate, fmtDateTime } from "../../lib/format";
 import { useApi } from "../../lib/hooks";
+import { friendlyReason } from "../../lib/labels";
 import { useToast } from "../../lib/toast";
 import { useSession } from "../../session";
-import type { CaseDetail, EvidenceDetails, EvidenceItem } from "../../types";
+import type { CaseDetail, EvidenceDetails, EvidenceItem, EvidenceSearch } from "../../types";
 import { Dialog } from "../Dialog";
 import { Field, FormError, SelectInput, TextArea, TextInput } from "../forms";
 import { Button, Card, Chip, EmptyState, SectionTitle, StatusPill, buttonCls } from "../ui";
 
 const IMAGE_EXT = /\.(jpe?g|png|webp|gif)$/i;
+
+/** Plain words for why an uploaded file isn't searchable. */
+function notSearchable(reason: string | null): string {
+  if (!reason) return "Not searchable";
+  if (reason.startsWith("Duplicate of")) return "Already in the library";
+  if (reason.startsWith("No text")) return "No text to search";
+  if (reason.startsWith("Password")) return "Password-protected";
+  return "Not searchable";
+}
+
+/** Whether Ferrero (the assistant) can search an uploaded document yet. Nothing for photos. */
+export function SearchBadge({ search }: { search?: EvidenceSearch | null }) {
+  if (!search || search.status === "Photo") return null;
+  const s = search.status;
+  if (s === "Indexed" || s === "Indexed (flagged)") return <StatusPill kind="good">Searchable by Ferrero</StatusPill>;
+  if (s === "Indexing") {
+    return (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-info-soft py-[3px] pe-2.5 ps-2 text-[12px] font-medium leading-4 text-info-ink">
+        <LoaderCircle size={13} className="animate-spin" aria-hidden /> Indexing…
+      </span>
+    );
+  }
+  if (s === "Pending") return <StatusPill kind="scan">{search.reason?.startsWith("Scanned") ? "Waiting for text recognition" : "Queued"}</StatusPill>;
+  return <span title={search.reason ?? undefined}><StatusPill kind="neutral">{notSearchable(search.reason)}</StatusPill></span>;
+}
 
 function categoryIcon(e: Pick<EvidenceItem, "category" | "content_type">) {
   switch (e.category) {
@@ -53,6 +80,15 @@ export function EvidencePanel({ c, onChanged }: { c: CaseDetail; onChanged: () =
   const photos = shown.filter((e) => e.image);
   const files = shown.filter((e) => !e.image);
   const changed = useCallback(() => { reload(); onChanged(); recordsChanged(); }, [reload, onChanged]);
+  // A document just added is read and indexed in the background: look again until it is searchable.
+  const indexing = items.some((e) => e.search?.status === "Indexing");
+  const polls = useRef(0);
+  useEffect(() => {
+    if (!indexing) { polls.current = 0; return; }
+    if (polls.current >= 40) return;
+    const timer = window.setTimeout(() => { polls.current += 1; reload(); }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [indexing, data, reload]);
 
   if (!c.permissions.evidence) {
     return (
@@ -165,8 +201,12 @@ export function EvidencePanel({ c, onChanged }: { c: CaseDetail; onChanged: () =
                         {e.file_name} · {e.file_label} · {fmtBytes(e.size_bytes)} · added by {e.uploaded_by}, {fmtDate(e.uploaded_at.slice(0, 10))}
                       </span>
                     </span>
-                    {e.status === "Withdrawn" ? <StatusPill kind="neutral">Withdrawn</StatusPill>
-                      : e.captured_on && <span className="tabular hidden whitespace-nowrap text-[12.5px] text-muted sm:block">{fmtDate(e.captured_on)}</span>}
+                    {e.status === "Withdrawn" ? <StatusPill kind="neutral">Withdrawn</StatusPill> : (
+                      <span className="flex shrink-0 items-center gap-3">
+                        <SearchBadge search={e.search} />
+                        {e.captured_on && <span className="tabular hidden whitespace-nowrap text-[12.5px] text-muted lg:block">{fmtDate(e.captured_on)}</span>}
+                      </span>
+                    )}
                   </button>
                 </li>
               );
@@ -175,7 +215,7 @@ export function EvidencePanel({ c, onChanged }: { c: CaseDetail; onChanged: () =
         )}
       </Card>
 
-      {pending && <UploadDialog c={c} files={pending} onClose={() => setPending(null)} onUploaded={changed} />}
+      {pending && <UploadDialog caseId={c.case_id} files={pending} onClose={() => setPending(null)} onUploaded={changed} />}
       {viewing && (
         <EvidenceViewer items={[...photos, ...files]} id={viewing} onNavigate={setViewing} onClose={() => setViewing(null)}
           canEdit={c.permissions.add_evidence} onChanged={changed} />
@@ -186,11 +226,15 @@ export function EvidencePanel({ c, onChanged }: { c: CaseDetail; onChanged: () =
 
 type Status = { state: "waiting" | "uploading" | "done" | "failed" | "invalid"; progress: number; message?: string };
 
-function UploadDialog({ c, files, onClose, onUploaded }: { c: CaseDetail; files: File[]; onClose: () => void; onUploaded: () => void }) {
+/** Uploads files to a case. `caseChoices`: the user picks the case first (adding a document from the Documents page). */
+export function UploadDialog({ caseId, caseChoices, files, onClose, onUploaded }: {
+  caseId?: string; caseChoices?: { case_id: string; title: string }[]; files: File[]; onClose: () => void; onUploaded: (caseId: string) => void;
+}) {
   const { user, meta } = useSession();
   const toast = useToast();
   const o = meta!.case_options;
   const allowed = useMemo(() => new Set(o.accept.split(",")), [o.accept]);
+  const [target, setTarget] = useState(caseId ?? "");
   const [list, setList] = useState(files);
   const allImages = list.every((f) => IMAGE_EXT.test(f.name) || /\.hei[cf]$/i.test(f.name));
   const [category, setCategory] = useState(allImages ? o.photo_categories[0] : "Other evidence");
@@ -214,9 +258,10 @@ function UploadDialog({ c, files, onClose, onUploaded }: { c: CaseDetail; files:
   const valid = list.filter((f) => !problem(f));
 
   const upload = async () => {
-    if (!user || !valid.length) return;
+    if (!user || !valid.length || !target) return;
     setBusy(true);
     let ok = 0;
+    let documents = 0;
     for (let i = 0; i < list.length; i++) {
       const f = list[i];
       if (problem(f) || status[i]?.state === "done") continue;
@@ -226,18 +271,20 @@ function UploadDialog({ c, files, onClose, onUploaded }: { c: CaseDetail; files:
         location: location || undefined, notes: notes || undefined,
       };
       try {
-        await uploadEvidence(c.case_id, f, details, (p) => setStatus((s) => ({ ...s, [i]: { state: "uploading", progress: p } })));
+        const added = await uploadEvidence(target, f, details, (p) => setStatus((s) => ({ ...s, [i]: { state: "uploading", progress: p } })));
         setStatus((s) => ({ ...s, [i]: { state: "done", progress: 1 } }));
         ok++;
+        if (added.search?.status === "Indexing" || added.search?.status === "Indexed") documents++;
       } catch (e) {
         setStatus((s) => ({ ...s, [i]: { state: "failed", progress: 0, message: (e as Error).message } }));
       }
     }
     setBusy(false);
-    if (ok) onUploaded();
+    if (ok) onUploaded(target);
     const failed = valid.length - ok;
     if (!failed) {
-      toast("success", `${ok} file${ok === 1 ? "" : "s"} added to ${c.case_id} and recorded in the audit trail.`);
+      toast("success", `${ok} file${ok === 1 ? "" : "s"} added to ${target} and recorded in the audit trail.` +
+        (documents ? ` Ferrero is reading ${documents === 1 ? "the document" : "them"} and can answer from ${documents === 1 ? "it" : "them"} in a few seconds.` : ""));
       onClose();
     } else {
       setFinished(true);
@@ -247,11 +294,13 @@ function UploadDialog({ c, files, onClose, onUploaded }: { c: CaseDetail; files:
 
   return (
     <Dialog open onClose={onClose} busy={busy} wide icon={<CloudUpload size={18} />}
-      title={`Add ${list.length === 1 ? "a file" : `${list.length} files`} to ${c.case_id}`}
-      subtitle="The details apply to every file in this upload."
+      title={caseChoices ? `Add ${list.length === 1 ? "a document" : `${list.length} documents`}`
+        : `Add ${list.length === 1 ? "a file" : `${list.length} files`} to ${target}`}
+      subtitle={caseChoices ? "Choose the case it belongs to: its access rights decide who can read it. Documents are indexed for Ferrero as soon as they are added."
+        : "The details apply to every file in this upload. Documents are indexed for Ferrero as soon as they are added."}
       footer={<>
         <Button variant="ghost" onClick={onClose} disabled={busy}>{finished ? "Close" : "Cancel"}</Button>
-        {!finished && <Button variant="primary" icon={CloudUpload} onClick={upload} disabled={busy || !valid.length}>
+        {!finished && <Button variant="primary" icon={CloudUpload} onClick={upload} disabled={busy || !valid.length || !target}>
           {busy ? "Uploading…" : `Upload ${valid.length} file${valid.length === 1 ? "" : "s"}`}</Button>}
       </>}>
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -285,6 +334,12 @@ function UploadDialog({ c, files, onClose, onUploaded }: { c: CaseDetail; files:
           })}
         </ul>
         <div className="grid content-start gap-4">
+          {caseChoices && (
+            <Field label="Case">
+              <SelectInput value={target} onChange={(e) => setTarget(e.target.value)} disabled={busy} placeholder="Choose the case"
+                options={caseChoices.map((x) => ({ value: x.case_id, label: `${x.case_id} · ${x.title}` }))} />
+            </Field>
+          )}
           <Field label="Category">
             <SelectInput value={category} onChange={(e) => setCategory(e.target.value)} options={o.evidence_categories} disabled={busy} />
           </Field>
@@ -315,12 +370,12 @@ function UploadDialog({ c, files, onClose, onUploaded }: { c: CaseDetail; files:
 function EvidenceViewer({ items, id, onNavigate, onClose, canEdit, onChanged }: {
   items: EvidenceItem[]; id: string; onNavigate: (id: string) => void; onClose: () => void; canEdit: boolean; onChanged: () => void;
 }) {
-  const { user, users, meta } = useSession();
+  const { user, users, meta, openAssistant } = useSession();
   const toast = useToast();
   const o = meta!.case_options;
   const index = items.findIndex((e) => e.evidence_id === id);
   const [item, setItem] = useState<EvidenceItem | null>(items[index] ?? null);
-  const [mode, setMode] = useState<"view" | "edit" | "withdraw">("view");
+  const [mode, setMode] = useState<"view" | "edit" | "withdraw" | "delete">("view");
   const [check, setCheck] = useState<{ ok: boolean; checked_at: string } | null>(null);
   const [form, setForm] = useState<Required<EvidenceDetails>>({ category: "", title: "", captured_on: "", location: "", notes: "" });
   const [reason, setReason] = useState("");
@@ -348,6 +403,11 @@ function EvidenceViewer({ items, id, onNavigate, onClose, canEdit, onChanged }: 
 
   const url = api.evidenceFileUrl(item.evidence_id);
   const active = item.status === "Active";
+  const searchable = item.search?.status === "Indexed" || item.search?.status === "Indexed (flagged)";
+  const askAbout = () => {
+    onClose();
+    openAssistant(item.case_id, `What does the ${item.category.toLowerCase()} “${item.title}” (${item.file_name}) say?`);
+  };
   const verify = async () => {
     try { setCheck(await api.verifyEvidence(item.evidence_id)); }
     catch (e) { toast("error", (e as Error).message); }
@@ -373,6 +433,14 @@ function EvidenceViewer({ items, id, onNavigate, onClose, canEdit, onChanged }: 
       setMode("view"); onChanged(); toast("success", `${item.evidence_id} withdrawn. The file and its history are kept.`);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
+  const remove = async () => {
+    setBusy(true); setError(null);
+    try {
+      await api.deleteEvidence(item.evidence_id, reason.trim());
+      onChanged(); onClose();
+      toast("success", `${item.evidence_id} deleted. The administrator can restore it from Deleted items.`);
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
   const copy = () => navigator.clipboard?.writeText(item.sha256).then(() => toast("info", "Fingerprint copied."), () => {});
   const Icon = categoryIcon(item);
 
@@ -386,6 +454,7 @@ function EvidenceViewer({ items, id, onNavigate, onClose, canEdit, onChanged }: 
             Next <ChevronRight size={16} />
           </Button>
         </>}
+        {canEdit && <Button variant="danger-ghost" icon={Trash2} onClick={() => { setReason(""); setError(null); setMode("delete"); }}>Delete</Button>}
         {canEdit && active && <Button variant="ghost" icon={Undo2} onClick={() => { setReason(""); setError(null); setMode("withdraw"); }}>Withdraw</Button>}
         {canEdit && active && <Button icon={Pencil} onClick={startEdit}>Edit details</Button>}
         <a href={api.evidenceFileUrl(item.evidence_id, true)} className={buttonCls("primary")}>
@@ -395,7 +464,9 @@ function EvidenceViewer({ items, id, onNavigate, onClose, canEdit, onChanged }: 
         <Button variant="ghost" onClick={() => setMode("view")} disabled={busy}>Back</Button>
         {mode === "edit"
           ? <Button variant="primary" onClick={saveEdit} disabled={busy}>{busy ? "Saving…" : "Save details"}</Button>
-          : <Button variant="primary" icon={Undo2} onClick={withdraw} disabled={busy || reason.trim().length < 3}>{busy ? "Withdrawing…" : "Withdraw evidence"}</Button>}
+          : mode === "delete"
+            ? <Button variant="danger" icon={Trash2} onClick={remove} disabled={busy || reason.trim().length < 3}>{busy ? "Deleting…" : "Delete evidence"}</Button>
+            : <Button variant="primary" icon={Undo2} onClick={withdraw} disabled={busy || reason.trim().length < 3}>{busy ? "Withdrawing…" : "Withdraw evidence"}</Button>}
       </>}>
       <div className="grid gap-6 md:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <div className="min-w-0">
@@ -435,6 +506,18 @@ function EvidenceViewer({ items, id, onNavigate, onClose, canEdit, onChanged }: 
               <Field label="Notes" optional><TextArea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} rows={3} maxLength={2000} /></Field>
               <Field label="Reason for the change" optional><TextInput value={reason} onChange={(e) => setReason(e.target.value)} maxLength={2000} /></Field>
             </div>
+          ) : mode === "delete" ? (
+            <div className="grid gap-3">
+              <p className="text-[13px] leading-relaxed text-ink-2">
+                Deleting removes this item from the case: it no longer shows anywhere in Ferrero. Nothing is erased: the file
+                and its fingerprint are kept, the deletion and its reason go in the audit trail, and the administrator can
+                restore it from Deleted items.
+              </p>
+              <Field label="Reason for deleting it">
+                <TextArea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={2000} data-autofocus
+                  placeholder="e.g. Duplicate upload, or a file that belongs to another case" />
+              </Field>
+            </div>
           ) : mode === "withdraw" ? (
             <div className="grid gap-3">
               <p className="text-[13px] leading-relaxed text-ink-2">
@@ -453,6 +536,20 @@ function EvidenceViewer({ items, id, onNavigate, onClose, canEdit, onChanged }: 
               {item.location && <Row label="Where found"><span className="inline-flex items-start gap-1.5" dir="auto"><MapPin size={13} className="mt-0.5 shrink-0 text-muted" />{item.location}</span></Row>}
               {item.notes && <Row label="Notes"><span className="whitespace-pre-line leading-relaxed" dir="auto">{item.notes}</span></Row>}
               <Row label="File"><span dir="auto">{item.file_name}</span><span className="block text-[12px] text-muted">{item.file_label} · {fmtBytes(item.size_bytes)}</span></Row>
+              {item.search && item.search.status !== "Photo" && (
+                <Row label="Ferrero search">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <SearchBadge search={item.search} />
+                    {searchable && <span className="text-[12px] text-muted">{item.search.passages} passage{item.search.passages === 1 ? "" : "s"} indexed</span>}
+                  </span>
+                  {!searchable && item.search.reason && <span className="mt-1 block text-[12px] leading-snug text-muted">{friendlyReason(item.search.reason)}</span>}
+                  {searchable && (
+                    <button type="button" onClick={askAbout} className="mt-2 inline-flex items-center gap-1.5 text-[13px] font-medium text-accent-ink hover:underline">
+                      <Sparkles size={14} /> Ask Ferrero about this document
+                    </button>
+                  )}
+                </Row>
+              )}
               <Row label="Added">{users.find((u) => u.user_id === item.uploaded_by_id)?.full_name ?? item.uploaded_by}<span className="block text-[12px] text-muted">{fmtDateTime(item.uploaded_at)}</span></Row>
               <Row label="SHA-256 fingerprint">
                 <span className="flex items-start gap-2">

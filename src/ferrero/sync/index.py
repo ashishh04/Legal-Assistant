@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass, fields
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -84,6 +84,9 @@ class DocumentRecord:
     pages: int | None = None
 
 
+_RECORD_COLUMNS = ", ".join(f.name for f in fields(DocumentRecord))  # the documents table's leading columns
+
+
 @dataclass(frozen=True)
 class Hit:
     passage_id: int
@@ -148,6 +151,12 @@ class DocumentIndex:
     def upsert(self, record: DocumentRecord, passages: Iterable[Passage], status: str, skip_reason: str | None = None) -> int:
         passages = list(passages)
         with closing(self._connect()) as conn, conn:
+            if not passages and conn.execute(
+                    f"SELECT {_RECORD_COLUMNS}, index_status, skip_reason, passages FROM documents"
+                    " WHERE (source = ? AND source_key = ?) OR doc_id = ?",
+                    (record.source, record.source_key, record.doc_id)).fetchall() == [
+                        (*astuple(record), status, skip_reason, 0)]:
+                return 0  # a scan still waiting, a file still refused, nothing else new: the row (and its time) stays
             # Replace whatever was there before: same file (source key) or same catalogue document (doc_id).
             for (old_id,) in conn.execute(
                 "SELECT doc_id FROM documents WHERE (source = ? AND source_key = ?) OR doc_id = ?",
@@ -199,6 +208,18 @@ class DocumentIndex:
                 " AND NOT (source = ? AND source_key = ?) LIMIT 1", (content_sha, source, source_key)).fetchone()
             return row[0] if row else None
 
+    def statuses(self, doc_ids: Iterable[str]) -> dict[str, dict[str, Any]]:
+        """Index status, reason and passage count of these documents (ids not in the index are left out)."""
+        ids = list(dict.fromkeys(doc_ids))
+        if not ids or not self.exists:
+            return {}
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                f"SELECT doc_id, index_status, skip_reason, passages, extraction, indexed_at FROM documents"
+                f" WHERE doc_id IN ({', '.join('?' * len(ids))})", ids).fetchall()
+        return {r[0]: {"index_status": r[1], "skip_reason": r[2], "passages": r[3], "extraction": r[4], "indexed_at": r[5]}
+                for r in rows}
+
     def versions(self, source: str) -> dict[str, tuple[str | None, str]]:
         """source_key -> (version, index_status) for everything previously synced from ``source``."""
         with closing(self._connect()) as conn:
@@ -220,12 +241,16 @@ class DocumentIndex:
 
     # ---------- reading (assistant) ----------
     def search(self, principal: Principal, query: str, *, case_id: str | None = None, doc_type: str | None = None,
-               language: str | None = None, limit: int = 6) -> list[Hit]:
+               language: str | None = None, limit: int = 6, hidden_cases: frozenset[str] = frozenset()) -> list[Hit]:
+        """``hidden_cases``: deleted cases, whose documents are left out (the files stay in the library)."""
         if not principal.sees_documents or not principal.role.case_groups or not self.exists:
             return []
         groups = sorted(principal.role.case_groups)
         where = [f"p.access_group IN ({', '.join('?' * len(groups))})"]
         params: list[Any] = list(groups)
+        if hidden_cases:
+            where.append(f"(p.case_id IS NULL OR p.case_id NOT IN ({', '.join('?' * len(hidden_cases))}))")
+            params += sorted(hidden_cases)
         for column, value in (("p.case_id", case_id), ("p.doc_type", doc_type), ("p.language", language)):
             if value:
                 where.append(f"{column} = ?")
@@ -252,11 +277,12 @@ class DocumentIndex:
             ).fetchall()
             return [_hit(r) for r in rows]
 
-    def document(self, principal: Principal, file_name: str) -> tuple[dict[str, Any], list[Hit]] | None:
+    def document(self, principal: Principal, file_name: str,
+                 hidden_cases: frozenset[str] = frozenset()) -> tuple[dict[str, Any], list[Hit]] | None:
         """A whole indexed document, if the principal may open it."""
         if not principal.sees_documents or not self.exists:
             return None
-        meta = self.document_meta(principal, file_name)
+        meta = self.document_meta(principal, file_name, hidden_cases)
         if meta is None or not meta["index_status"].startswith("Indexed"):
             return None
         with closing(self._connect()) as conn:
@@ -268,15 +294,17 @@ class DocumentIndex:
     _META_COLUMNS = ("doc_id", "file_name", "case_id", "doc_type", "language", "access_group", "sensitivity",
                      "library_path", "index_status", "skip_reason", "extraction", "ocr_confidence", "pages", "content_sha")
 
-    def document_meta(self, principal: Principal, file_name_or_doc_id: str) -> dict[str, Any] | None:
-        """A synced file's catalogue row (any status), if the principal may open its case's documents."""
+    def document_meta(self, principal: Principal, file_name_or_doc_id: str,
+                      hidden_cases: frozenset[str] = frozenset()) -> dict[str, Any] | None:
+        """A synced file's catalogue row (any status), if the principal may open its case's documents (and the case
+        has not been deleted)."""
         if not principal.sees_documents or not self.exists:
             return None
         with closing(self._connect()) as conn:
             doc = conn.execute(
                 f"SELECT {', '.join(self._META_COLUMNS)} FROM documents WHERE doc_id = ? OR file_name = ?"
                 " ORDER BY doc_id = ? DESC LIMIT 1", (file_name_or_doc_id, file_name_or_doc_id, file_name_or_doc_id)).fetchone()
-        if doc is None or not doc[5] or not principal.sees_group(doc[5]):
+        if doc is None or not doc[5] or not principal.sees_group(doc[5]) or (doc[2] and doc[2] in hidden_cases):
             return None
         return dict(zip(self._META_COLUMNS, doc))
 

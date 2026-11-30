@@ -102,7 +102,7 @@ export default function DocumentView() {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
               <div className="min-w-0">
-                <h1 className="font-display text-[28px] font-[540] leading-tight text-ink">{d.doc_type ?? "Document"}</h1>
+                <h1 className="font-display text-[33px] font-semibold leading-tight text-heading">{d.doc_type ?? "Document"}</h1>
                 <div className="mt-1 truncate text-start text-[13.5px] text-muted" dir="auto" title={d.library_path}>{d.file_name}</div>
               </div>
               {searchable && (

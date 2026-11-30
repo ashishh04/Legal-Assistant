@@ -1,8 +1,9 @@
 import clsx from "clsx";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleAlert, Eye, EyeOff, Info, TriangleAlert, UsersRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, CircleAlert, Eye, EyeOff, Info, TriangleAlert, UsersRound } from "lucide-react";
 import { ApiError } from "../api";
+import library from "../assets/photos/law-library.jpg";
 import { Brand } from "../components/Brand";
 import { inputCls } from "../components/forms";
 import { Avatar, Callout, Chip, buttonCls } from "../components/ui";
@@ -61,8 +62,9 @@ export default function Login() {
           <span className="lg:hidden"><Brand size="sm" /></span>
         </div>
         <div className="mx-auto my-auto w-full max-w-[400px] py-12">
-          <h1 className="font-display text-[36px] font-[520] leading-tight text-ink">Sign in</h1>
-          <p className="mt-2 text-[14.5px] leading-relaxed text-ink-2">Use your work e-mail address and your Ferrero password.</p>
+          <p className="eyebrow mb-3">Secure access</p>
+          <h1 className="font-display text-[44px] font-semibold leading-[1.02] text-heading">Sign in</h1>
+          <p className="mt-2.5 text-[14.5px] leading-relaxed text-ink-2">Use your work e-mail address and your Ferrero password.</p>
 
           {expired && (
             <Callout icon={Info} className="mt-6">Your session has ended. Sign in again to carry on where you left off.</Callout>
@@ -158,32 +160,32 @@ const POINTS = [
   "Every change recorded, with who and when",
 ];
 
-/** The left half of the sign-in page on wide screens. */
+/** The left half of the sign-in page on wide screens: a law library under chocolate, inside a hairline gold frame. */
 export function BrandPanel({ org }: { org?: string }) {
   return (
-    <aside className="brand-surface relative hidden overflow-hidden text-on-brand lg:flex lg:flex-col lg:justify-between lg:px-14 lg:py-10">
-      <div aria-hidden className="pointer-events-none absolute -bottom-[360px] -end-[300px] size-[820px] rounded-full border border-brand-accent/[0.14]" />
-      <div aria-hidden className="pointer-events-none absolute -bottom-[260px] -end-[200px] size-[620px] rounded-full border border-brand-accent/[0.10]" />
-      <div aria-hidden className="pointer-events-none absolute -bottom-[160px] -end-[100px] size-[420px] rounded-full border border-brand-accent/[0.07]" />
+    <aside className="relative hidden overflow-hidden bg-brand text-on-brand lg:flex lg:flex-col lg:justify-between lg:px-16 lg:py-14">
+      <img src={library} alt="" aria-hidden className="absolute inset-0 size-full object-cover" style={{ objectPosition: "52% 62%" }} />
+      <div aria-hidden className="photo-scrim-soft absolute inset-0" />
+      <div aria-hidden className="gold-frame pointer-events-none absolute inset-6" style={{ "--frame-line": "rgba(213, 172, 91, 0.5)" } as CSSProperties} />
       <Link to="/" className="relative w-fit" aria-label="Ferrero Case Intelligence"><Brand onDark size="lg" /></Link>
-      <div className="relative max-w-[30rem]">
-        <div className="mb-6 flex items-center gap-3 text-[11.5px] font-semibold uppercase tracking-[0.2em] text-brand-accent">
-          <span aria-hidden className="h-px w-8 bg-brand-accent/60" />
-          Legal &amp; Brand Protection
-        </div>
-        <h2 className="font-display text-balance text-[42px] font-[460] leading-[1.08] text-on-brand">
-          Your cases, documents and deadlines, in <em className="font-[440] italic text-brand-accent">one place</em>.
+      <div className="relative max-w-[31rem]">
+        <p className="eyebrow text-brand-accent">Legal &amp; Brand Protection</p>
+        <h2 className="font-display mt-6 text-balance text-[46px] font-semibold uppercase leading-[1] text-on-brand">
+          Your cases, documents and deadlines, in <span className="gold-text">one place</span>
         </h2>
         <ul className="mt-10 grid gap-4 text-[14.5px] text-on-brand/85">
           {POINTS.map((text) => (
-            <li key={text} className="flex items-center gap-3.5">
-              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-brand-accent/15 text-brand-accent ring-1 ring-brand-accent/35"><Check size={13} strokeWidth={2.6} /></span>
+            <li key={text} className="flex items-center gap-4">
+              <span aria-hidden className="diamond size-[7px] text-brand-accent" />
               {text}
             </li>
           ))}
         </ul>
       </div>
-      <div className="relative text-[12.5px] text-on-brand/55">{org ? `${org} · ` : ""}Legal &amp; Brand Protection</div>
+      <div className="relative flex items-center gap-3 text-[12.5px] text-on-brand/60">
+        <span aria-hidden className="h-px w-8 bg-brand-accent/50" />
+        {org ? `${org} · ` : ""}Legal &amp; Brand Protection
+      </div>
     </aside>
   );
 }

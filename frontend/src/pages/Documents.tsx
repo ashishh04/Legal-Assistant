@@ -1,14 +1,16 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { FileText, Lock, RotateCcw, ScanLine, Search } from "lucide-react";
+import { CloudUpload, FileText, FolderSync, LoaderCircle, Lock, RefreshCw, RotateCcw, ScanLine, Search, TriangleAlert } from "lucide-react";
 import { api } from "../api";
+import { UploadDialog } from "../components/case/EvidencePanel";
 import { Pagination, usePagination } from "../components/Pagination";
 import { Button, Card, Chip, EmptyState, PageHeader, SearchField, Select, StatStrip, StatTile, StatusPill } from "../components/ui";
-import { fmtInt } from "../lib/format";
+import { fmtInt, timeAgo } from "../lib/format";
 import { useApi } from "../lib/hooks";
 import { friendlyReason, pct } from "../lib/labels";
+import { useToast } from "../lib/toast";
 import { useSession } from "../session";
-import type { SyncDoc, SyncStatus } from "../types";
+import type { CaseRow, LiveIndexState, SyncDoc, SyncStatus } from "../types";
 
 type Kind = "searchable" | "flagged" | "scan" | "faint" | "locked" | "pending" | "unmatched" | "other";
 
@@ -42,11 +44,88 @@ function folderOf(d: SyncDoc): string {
   return cut > 0 ? d.library_path.slice(0, cut) : d.library_path;
 }
 
+/** "in 3 min" / "now", for the library's next scheduled check. */
+function untilNext(iso: string | null): string | null {
+  if (!iso) return null;
+  const minutes = Math.round((new Date(iso).getTime() - Date.now()) / 60000);
+  return minutes <= 0 ? "any moment" : `in ${minutes} min`;
+}
+
+/** The live index at a glance: where the library is read from, when it was last checked, and a way to check now. */
+function LiveBar({ live, uploads, onCheck, checking }: { live: LiveIndexState; uploads: number; onCheck: () => void; checking: boolean }) {
+  const lib = live.library;
+  const busy = checking || lib.running || live.uploads.running;
+  const last = lib.last_run ? `checked ${timeAgo(lib.last_run)}` : "first check under way";
+  const next = lib.interval_minutes ? untilNext(lib.next_run) : null;
+  return (
+    <Card className="mb-6 flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4 animate-fade-up">
+      <span className="grid size-10 shrink-0 place-items-center rounded-full border border-accent-line bg-accent-soft text-accent-ink">
+        {busy ? <LoaderCircle size={18} className="animate-spin" /> : <FolderSync size={18} strokeWidth={1.7} />}
+      </span>
+      <div className="min-w-[240px] flex-1">
+        <div className="text-[14px] font-medium text-ink">
+          {lib.source
+            ? <>New documents are indexed automatically · <span className="text-ink-2">{lib.source}</span></>
+            : "Documents uploaded in Ferrero are indexed as soon as they are added"}
+        </div>
+        <div className="mt-0.5 text-[12.5px] text-muted">
+          {lib.source ? <>Library {busy ? "being checked now" : last}{next && !busy ? ` · next check ${next}` : ""}
+            {lib.last_run && !busy && (lib.last_added || lib.last_removed)
+              ? ` · last check: ${lib.last_added} new or changed, ${lib.last_removed} removed` : ""}</>
+            : "No document library is connected to this server"}
+          {" · "}{fmtInt(uploads)} uploaded in Ferrero
+        </div>
+        {lib.last_error && <div className="mt-1 flex items-center gap-1.5 text-[12.5px] text-critical-ink"><TriangleAlert size={13} /> {lib.last_error}</div>}
+      </div>
+      {lib.source && (
+        <Button icon={RefreshCw} onClick={onCheck} disabled={busy}>{busy ? "Checking…" : "Check for new documents"}</Button>
+      )}
+    </Card>
+  );
+}
+
 export default function Documents() {
-  const { user } = useSession();
+  const { user, meta } = useSession();
+  const toast = useToast();
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("");
-  const { data, error } = useApi<SyncStatus | null>(() => (user ? api.sync() : Promise.resolve(null)), [user?.user_id]);
+  const { data, error, reload } = useApi<SyncStatus | null>(() => (user ? api.sync() : Promise.resolve(null)), [user?.user_id]);
+  const [checking, setChecking] = useState(false);
+  const [adding, setAdding] = useState<File[] | null>(null);
+  const [cases, setCases] = useState<CaseRow[] | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const watch = useRef(0);  // how many more times to look again while documents are being indexed
+
+  // While a check or an indexing run is under way, look again every couple of seconds.
+  const live = data?.live ?? null;
+  const running = Boolean(live && (live.library.running || live.uploads.running));
+  useEffect(() => {
+    if (!running && watch.current <= 0) { setChecking(false); return; }
+    const timer = window.setTimeout(() => { watch.current -= 1; reload(); }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [running, data, reload]);
+
+  const check = async () => {
+    setChecking(true);
+    try {
+      await api.runSync();
+      watch.current = 4;
+      reload();
+    } catch (e) {
+      setChecking(false);
+      toast("error", (e as Error).message);
+    }
+  };
+  const startAdding = async (files: FileList | null) => {
+    if (!files?.length) return;
+    const list = Array.from(files);
+    try {
+      setCases(cases ?? (await api.cases()));
+      setAdding(list);
+    } catch (e) {
+      toast("error", (e as Error).message);
+    }
+  };
 
   const docs = data?.documents ?? [];
   const counts = useMemo(() => {
@@ -80,14 +159,23 @@ export default function Documents() {
     );
   }
   const passages = docs.reduce((s, d) => s + (d.passages || 0), 0);
+  const uploaded = docs.filter((d) => d.source === "ferrero").length;
+  const canAdd = user.can_edit;
 
   return (
     <>
       <PageHeader title="Documents"
-        subtitle="Files from the case libraries, each linked to its case and made searchable for Ferrero with that case's access rights. Scanned copies are read page by page with text recognition. Only files you may open are listed." />
+        subtitle="Files from the case libraries and documents added in Ferrero, each linked to its case and searchable by Ferrero with that case's access rights. Scanned copies are read page by page with text recognition. Only files you may open are listed."
+        actions={canAdd && <>
+          <Button variant="primary" icon={CloudUpload} onClick={() => picker.current?.click()}>Add document</Button>
+          <input ref={picker} type="file" multiple accept={meta?.case_options.accept} className="hidden"
+            onChange={(e) => { startAdding(e.target.files); e.target.value = ""; }} />
+        </>} />
+
+      {live && <LiveBar live={live} uploads={uploaded} onCheck={check} checking={checking} />}
 
       <StatStrip className="mb-6 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile label="Searchable by Ferrero" value={fmtInt(counts.searchable + counts.flagged)} sub={`${fmtInt(passages)} passages indexed`} />
+        <StatTile label="Searchable by Ferrero" value={fmtInt(counts.searchable + counts.flagged)} sub={`${fmtInt(passages)} passage${passages === 1 ? "" : "s"} indexed`} />
         <StatTile label="Read from scans" value={<>{fmtInt(scans.read)}<span className="text-[17px] font-medium text-muted"> of {fmtInt(scans.all)}</span></>}
           sub={counts.scan ? `${fmtInt(counts.scan)} awaiting text recognition`
             : scans.mean != null ? `Average recognition confidence ${pct(scans.mean)}` : "No scanned copies"} />
@@ -108,7 +196,7 @@ export default function Documents() {
             <colgroup>
               <col /><col className="w-[128px]" /><col className="w-[232px]" /><col className="w-[218px]" /><col className="w-[96px]" />
             </colgroup>
-            <thead className="border-b border-line bg-surface-2 text-left text-[12.5px] text-muted">
+            <thead className="border-b border-line bg-surface-2 text-left text-[11px] uppercase tracking-[0.12em] text-muted">
               <tr>
                 <th className="py-3 pe-3 ps-5 font-medium">File</th>
                 <th className="px-3 py-3 font-medium">Case</th>
@@ -138,6 +226,7 @@ export default function Documents() {
                               </span>
                             )}
                             {scan && <span aria-hidden>·</span>}
+                            {d.source === "ferrero" && <Chip tone="accent" className="shrink-0 px-1.5 py-0 text-[10.5px]">Added in Ferrero</Chip>}
                             <span className="truncate text-left" dir="auto" title={d.library_path}>{folderOf(d)}</span>
                           </span>
                         </span>
@@ -167,6 +256,13 @@ export default function Documents() {
         </div>
         <Pagination state={pager} noun="documents" sizes={[10, 15, 25, 50]} />
       </Card>
+
+      {adding && cases && (
+        <UploadDialog files={adding} onClose={() => setAdding(null)}
+          caseChoices={cases.filter((c) => c.status === "Open").concat(cases.filter((c) => c.status !== "Open"))
+            .map((c) => ({ case_id: c.case_id, title: c.title }))}
+          onUploaded={() => { watch.current = 6; reload(); }} />
+      )}
     </>
   );
 }

@@ -32,7 +32,9 @@ from ..ocr.results import OcrCache
 from ..records import CaseRecords, RecordError, case_options
 from ..records.mailer import Mailer
 from ..security import Principal
+from ..sync.extract import SUPPORTED_SUFFIXES, UNREADABLE
 from ..sync.index import DocumentIndex
+from ..sync.live import LiveIndexer
 from . import views
 from .superset import SupersetClient, SupersetError, SupersetSettings
 
@@ -55,6 +57,8 @@ CASE_FIELDS = ("case_id", "title", "country", "court_name", "case_type", "status
                "next_action", "next_action_due", "lead_counsel")
 CASE_ID = r"^(?i:TM-\d{4}-\d{3})$"
 MARK_ID = r"^MK-\d{2}$"
+REF_ID = r"^[A-Za-z0-9-]{1,24}$"
+RESTORABLE = r"^(case|evidence|follow_up|comparison|user)$"
 
 
 class SignIn(BaseModel):
@@ -94,6 +98,10 @@ class Changes(BaseModel):
 
 class Withdrawal(BaseModel):
     reason: str = Field(default="", max_length=2000)
+
+
+class Deletion(BaseModel):
+    reason: str = Field(default="", max_length=2000)  # required by the service: every deletion says why
 
 
 class NewFollowUp(BaseModel):
@@ -209,11 +217,17 @@ def create_app(settings: Settings | None = None, assistant: Assistant | None = N
     auth = auth or Auth(settings, assistant.model)
     if not auth.configured:
         log.warning("Nobody can sign in yet: set FERRERO_DEMO_PASSWORD, or `python -m ferrero.auth set-password <user>`")
+    # Documents uploaded in the app are indexed at once, and the library is checked every FERRERO_SYNC_MINUTES, so the
+    # assistant can search a new document without anyone running the sync (FERRERO_LIVE_INDEX=false turns this off).
+    live = LiveIndexer(settings, assistant.model, records, assistant.index.path) if settings.live_index else None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        """Checks deadlines at start and every FERRERO_REMINDER_MINUTES (and e-mails reminders when configured)."""
+        """Checks deadlines at start and every FERRERO_REMINDER_MINUTES (and e-mails reminders when configured), and
+        keeps the document index current (uploads at once, the library every FERRERO_SYNC_MINUTES)."""
         stop = threading.Event()
+        if live is not None:
+            live.start(stop)
 
         def check() -> None:
             while True:
@@ -230,9 +244,11 @@ def create_app(settings: Settings | None = None, assistant: Assistant | None = N
             yield
         finally:
             stop.set()
+            if live is not None:
+                live.request()  # wakes its thread, which sees the stop and ends
 
     app = FastAPI(title="Ferrero case intelligence", docs_url="/api/docs", redoc_url=None, lifespan=lifespan)
-    app.state.assistant, app.state.records, app.state.auth = assistant, records, auth
+    app.state.assistant, app.state.records, app.state.auth, app.state.live = assistant, records, auth, live
 
     @app.exception_handler(RecordError)
     async def record_error(_: Request, e: RecordError) -> JSONResponse:
@@ -312,6 +328,23 @@ def create_app(settings: Settings | None = None, assistant: Assistant | None = N
     def admin_set_password(user_id: str, body: TemporaryPassword, p: Me) -> dict[str, Any]:
         return auth.set_temporary_password(p, user_id, body.password)
 
+    @app.delete("/api/admin/users/{user_id}")
+    def admin_delete_user(user_id: str, p: Me, body: Deletion | None = None) -> dict[str, Any]:
+        """Delete an account (it must own no open case or follow-up); it can be restored from the deleted items."""
+        return auth.delete_user(p, user_id, body.reason if body else "", owns=records.open_assignments)
+
+    @app.get("/api/admin/deleted")
+    def admin_deleted(p: Me) -> dict[str, Any]:
+        """Everything deleted (cases, evidence, follow-ups, comparisons, accounts), for review or restoring."""
+        return {"records": records.deleted_items(p), "users": auth.deleted_accounts(p)}
+
+    @app.post("/api/admin/deleted/{kind}/{ref_id}/restore")
+    def admin_restore(kind: Annotated[str, FastAPIPath(pattern=RESTORABLE)],
+                      ref_id: Annotated[str, FastAPIPath(pattern=REF_ID)], p: Me) -> dict[str, Any]:
+        if kind == "user":
+            return {"kind": "user", "user": auth.restore_user(p, ref_id), "restored": True}
+        return records.restore(p, kind, ref_id)
+
     @app.post("/api/admin/switch")
     def admin_switch(body: SwitchTo, request: Request, _: Me) -> dict[str, Any]:
         """The administrator's session acts as another user until switched back; their changes name both."""
@@ -379,7 +412,9 @@ def create_app(settings: Settings | None = None, assistant: Assistant | None = N
         found = case_detail(assistant.model, assistant.index, p, case_id.upper())
         if found is None:
             raise HTTPException(404, f"Case {case_id} is not available to this user")
-        found["permissions"] = {"edit": p.can_edit, "evidence": p.sees_documents, "add_evidence": p.can_edit and p.sees_documents}
+        row = assistant.model.visible_case(p, found["case_id"]) or {}
+        found["permissions"] = {"edit": p.can_edit, "evidence": p.sees_documents, "add_evidence": p.can_edit and p.sees_documents,
+                                "delete": records.can_delete_case(p, row)}
         found["counts"] = records.counts(p, found["case_id"])
         found["registered_in_app"] = not assistant.model.in_pack(found["case_id"])
         return found
@@ -436,6 +471,16 @@ def create_app(settings: Settings | None = None, assistant: Assistant | None = N
         changes = records.update_case(p, case_id, body.changes, body.reason, body.override_reason)
         return {"changes": changes, "case": case_page(p, case_id)}
 
+    @app.delete("/api/cases/{case_id}")
+    def delete_case(case_id: str, p: Me, body: Deletion | None = None) -> dict[str, Any]:
+        """Delete a case (owner, Legal Operations, Leadership, administrator): hidden everywhere, never erased."""
+        return records.delete_case(p, case_id, body.reason if body else "")
+
+    @app.delete("/api/comparisons/{comparison_id}")
+    def delete_comparison(comparison_id: str, p: Me, body: Deletion | None = None) -> dict[str, Any]:
+        """Delete a trademark assessment; the one before it, if any, is current again. Returns the case's comparison."""
+        return records.delete_comparison(p, comparison_id, body.reason if body else "", has_specimen)
+
     @app.get("/api/cases/{case_id}/audit")
     def case_audit(case_id: str, p: Me) -> dict[str, Any]:
         return records.audit(p, case_id)
@@ -447,9 +492,29 @@ def create_app(settings: Settings | None = None, assistant: Assistant | None = N
                         headers={"Content-Disposition": f'attachment; filename="{case_id.upper()}_audit_trail.csv"'})
 
     # ---------- evidence and supporting documents ----------
+    def with_search(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Whether each item can be searched by the assistant yet: indexed, being indexed, waiting, or why not."""
+        found = assistant.index.statuses(i["evidence_id"] for i in items)
+        for i in items:
+            suffix = Path(i["file_name"]).suffix.lower()
+            s = found.get(i["evidence_id"])
+            if i["status"] != "Active":
+                i["search"] = None
+            elif s is not None:
+                i["search"] = {"status": s["index_status"], "reason": s["skip_reason"], "passages": s["passages"]}
+            elif i.get("image"):
+                i["search"] = {"status": "Photo", "reason": None, "passages": 0}
+            elif suffix not in SUPPORTED_SUFFIXES:
+                i["search"] = {"status": "Not searchable", "passages": 0,
+                               "reason": UNREADABLE.get(suffix, "This kind of file can't be searched")}
+            else:
+                i["search"] = {"status": "Indexing" if live is not None else "Not searchable", "passages": 0,
+                               "reason": None if live is not None else "Documents are indexed by the document sync"}
+        return items
+
     @app.get("/api/cases/{case_id}/evidence")
     def case_evidence(case_id: str, p: Me) -> list[dict[str, Any]]:
-        return records.list_evidence(p, case_id)
+        return with_search(records.list_evidence(p, case_id))
 
     @app.post("/api/cases/{case_id}/evidence")
     async def add_evidence(case_id: str, request: Request, p: Me,
@@ -473,15 +538,20 @@ def create_app(settings: Settings | None = None, assistant: Assistant | None = N
                 spool.write(chunk)
             spool.seek(0)
             details = {"category": category, "title": title, "captured_on": captured_on, "location": location, "notes": notes}
-            return await run_in_threadpool(records.add_evidence, p, case_id, spool, file_name, details)
+            item = await run_in_threadpool(records.add_evidence, p, case_id, spool, file_name, details)
+            return with_search([item])[0]  # being indexed now: searchable by the assistant in a few seconds
 
     @app.patch("/api/evidence/{evidence_id}")
     def update_evidence(evidence_id: str, body: Changes, p: Me) -> dict[str, Any]:
-        return records.update_evidence(p, evidence_id, body.changes, body.reason)
+        return with_search([records.update_evidence(p, evidence_id, body.changes, body.reason)])[0]
 
     @app.post("/api/evidence/{evidence_id}/withdraw")
     def withdraw_evidence(evidence_id: str, body: Withdrawal, p: Me) -> dict[str, Any]:
         return records.withdraw_evidence(p, evidence_id, body.reason)
+
+    @app.delete("/api/evidence/{evidence_id}")
+    def delete_evidence(evidence_id: str, p: Me, body: Deletion | None = None) -> dict[str, Any]:
+        return records.delete_evidence(p, evidence_id, body.reason if body else "")
 
     @app.get("/api/evidence/{evidence_id}/verify")
     def verify_evidence(evidence_id: str, p: Me) -> dict[str, Any]:
@@ -514,6 +584,10 @@ def create_app(settings: Settings | None = None, assistant: Assistant | None = N
     def resolve_follow_up(follow_up_id: str, body: FollowUpDecision, p: Me) -> dict[str, Any]:
         return records.resolve_follow_up(p, follow_up_id, body.model_dump())
 
+    @app.delete("/api/follow-ups/{follow_up_id}")
+    def delete_follow_up(follow_up_id: str, p: Me, body: Deletion | None = None) -> dict[str, Any]:
+        return records.delete_follow_up(p, follow_up_id, body.reason if body else "")
+
     @app.get("/api/follow-ups")
     def worklist(p: Me) -> dict[str, Any]:
         return records.worklist(p)
@@ -526,20 +600,38 @@ def create_app(settings: Settings | None = None, assistant: Assistant | None = N
     def notifications_read(body: ReadMark, p: Me) -> dict[str, int]:
         return {"marked": records.mark_read(p, body.ids)}
 
+    @app.post("/api/notifications/dismiss")
+    def notifications_dismiss(body: ReadMark, p: Me) -> dict[str, int]:
+        """Clear notifications from the list: the ones given, or (no ids) every one already read."""
+        return {"dismissed": records.dismiss(p, body.ids)}
+
     # ---------- documents ----------
     @app.get("/api/sync")
     def sync_status(p: Me) -> dict[str, Any]:
-        return views.documents(assistant.index, p)
+        found = views.documents(assistant.index, p, assistant.model.hidden_cases())
+        found["live"] = live.state() if live is not None and found["visible"] else None
+        return found
+
+    @app.post("/api/sync/run")
+    def sync_run(p: Me) -> dict[str, Any]:
+        """Check the document library (and the uploads) for new, changed or removed documents now."""
+        if not p.sees_documents:
+            raise HTTPException(403, "Case documents aren't available for your role.")
+        if live is None:
+            raise HTTPException(409, "Live indexing is turned off on this server: documents are indexed by the document sync.")
+        live.request("uploads", "library")
+        return {"requested": True, "live": live.state()}
 
     ocr_cache = OcrCache(settings.ocr_dir)
 
     @app.get("/api/documents/{name}")
     def document(name: str, p: Me) -> dict[str, Any]:
         """One synced document: its searchable text and, for scans, its page images and recognition confidence."""
-        meta_ = assistant.index.document_meta(p, name)
+        hidden = assistant.model.hidden_cases()
+        meta_ = assistant.index.document_meta(p, name, hidden)
         if meta_ is None:
             raise HTTPException(404, f"Document {name} is not available to this user")
-        found = assistant.index.document(p, name)
+        found = assistant.index.document(p, name, hidden)
         sha = meta_.pop("content_sha", None)
         result = ocr_cache.get(sha) if sha and meta_["extraction"] == "ocr" else None
         page_count = meta_["pages"] or (len(result.pages) if result else 0)
@@ -555,7 +647,7 @@ def create_app(settings: Settings | None = None, assistant: Assistant | None = N
     @app.get("/api/documents/{name}/pages/{number}")
     def document_page(name: str, number: int, p: Me) -> Response:
         """A scanned page as stored in the scan, for checking the recognised text against it."""
-        meta_ = assistant.index.document_meta(p, name)
+        meta_ = assistant.index.document_meta(p, name, assistant.model.hidden_cases())
         found = ocr_cache.page_image(meta_["content_sha"], number) if meta_ and meta_["content_sha"] and number >= 1 else None
         if found is None:
             raise HTTPException(404, "Page not available")

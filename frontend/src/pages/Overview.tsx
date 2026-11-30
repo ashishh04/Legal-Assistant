@@ -5,7 +5,8 @@ import { ArrowRight, CalendarClock, ChevronRight, CircleCheck, CircleCheckBig, C
 import { api } from "../api";
 import { RegisterCaseDialog } from "../components/case/RegisterCaseDialog";
 import { DateBlock, DuePill } from "../components/case/FollowUpsPanel";
-import { Button, Card, PageHeader, type Icon } from "../components/ui";
+import hazelnuts from "../assets/photos/hazelnuts.jpg";
+import { Button, Card, HeroBanner, type Icon } from "../components/ui";
 import { fmtDate, greeting } from "../lib/format";
 import { useApi } from "../lib/hooks";
 import { deadlineState } from "../lib/labels";
@@ -38,9 +39,9 @@ export default function Overview() {
 
   return (
     <>
-      <PageHeader
+      <HeroBanner image={hazelnuts} imagePosition="50% 52%"
         eyebrow={fmtDate(meta?.demo_today, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
-        title={`${greeting()}, ${user.full_name.split(" ")[0]}`}
+        title={<>{greeting()}, <span className="gold-text">{user.full_name.split(" ")[0]}</span></>}
         subtitle="What needs doing today."
         actions={user.can_edit && <Button variant="primary" icon={ClipboardPlus} onClick={() => setRegistering(true)}>Register a case</Button>}
       />
@@ -65,7 +66,7 @@ export default function Overview() {
       <Card className="mt-6 animate-fade-up">
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 px-6 pb-4 pt-5">
           <div>
-            <h2 className="text-[16px] font-semibold text-ink">Needs attention</h2>
+            <h2 className="font-display text-[23px] font-semibold leading-tight text-heading">Needs attention</h2>
             <p className="mt-0.5 text-[13px] text-muted">
               {mine.length ? "Your deadlines" : "Deadlines on the cases you can see"}: overdue, or due within {lead} days.
             </p>
@@ -120,8 +121,8 @@ function Step({ n, icon: IconCmp, title, text, onClick, cta, loading = false, hi
     <>
       <span className="flex items-center gap-3">
         <span className={clsx("tabular grid size-7 shrink-0 place-items-center rounded-full text-[12.5px] font-semibold",
-          highlight ? "bg-accent text-accent-contrast" : "bg-surface-3 text-ink-2")}>{n}</span>
-        <span className="text-[15.5px] font-semibold text-ink"><span className="sr-only">Step {n}: </span>{title}</span>
+          highlight ? "bg-accent text-accent-contrast" : "bg-surface-3 text-ink-2 ring-1 ring-line-strong")}>{n}</span>
+        <span className="font-display text-[22px] font-semibold leading-none text-heading"><span className="sr-only">Step {n}: </span>{title}</span>
         <IconCmp size={18} strokeWidth={1.6} className={clsx("ms-auto shrink-0", highlight ? "text-accent" : "text-muted/55")} aria-hidden />
       </span>
       <span className="mt-4 block min-h-[21px] text-[14px] text-ink-2">

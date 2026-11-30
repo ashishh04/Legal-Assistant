@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Check } from "lucide-react";
+import praline from "../assets/photos/hero-praline.jpg";
 import { Brand } from "../components/Brand";
 import { buttonCls } from "../components/ui";
 import { useSession } from "../session";
@@ -22,14 +23,18 @@ export default function Logout() {
 
   return (
     <div className="grid h-full place-items-center overflow-y-auto bg-page px-5 py-10">
-      <div aria-hidden className="brand-surface pointer-events-none fixed inset-x-0 top-0 h-[42%]" />
+      <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 h-[42%] overflow-hidden bg-brand">
+        <img src={praline} alt="" className="size-full object-cover" style={{ objectPosition: "38% 50%" }} />
+        <div className="photo-scrim absolute inset-0" />
+      </div>
+      <div aria-hidden className="foil-strip pointer-events-none fixed inset-x-0 top-[42%] h-[3px]" />
       <main className="relative w-full max-w-[440px] animate-fade-up">
         <Link to="/" className="mb-8 flex justify-center" aria-label="Ferrero Case Intelligence"><Brand onDark /></Link>
         <div className="rounded-2xl border border-line bg-surface px-8 py-9 text-center shadow-overlay" role="status" aria-live="polite">
           {done ? (
             <>
               <span className="mx-auto grid size-12 place-items-center rounded-full bg-good-soft text-good-ink ring-1 ring-good-line"><Check size={22} strokeWidth={2.4} /></span>
-              <h1 className="font-display mt-5 text-[26px] font-[540] leading-tight text-ink">You have been signed out</h1>
+              <h1 className="font-display mt-5 text-[31px] font-semibold leading-tight text-heading">You have been signed out</h1>
               <p className="mx-auto mt-2.5 max-w-sm text-[14px] leading-relaxed text-ink-2">
                 Your session on this device has ended. If you are using a shared computer, please also close the browser.
               </p>

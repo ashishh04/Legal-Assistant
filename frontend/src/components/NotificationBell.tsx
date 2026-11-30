@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, Bell, BellRing, CalendarClock, CheckCheck, Gavel, TriangleAlert, UserPlus } from "lucide-react";
+import { ArrowRight, Bell, BellRing, CalendarClock, CheckCheck, Gavel, Trash2, TriangleAlert, UserPlus, X } from "lucide-react";
 import { api } from "../api";
 import { relativeDays, timeAgo } from "../lib/format";
 import { useSession } from "../session";
@@ -68,6 +68,15 @@ export function NotificationBell() {
     setData((d) => d && { ...d, unread: 0, items: d.items.map((n) => ({ ...n, read: true })) });
     api.markRead().catch(load);
   };
+  const dismissOne = (n: NotificationItem) => {
+    setData((d) => d && { ...d, unread: d.unread - (n.read ? 0 : 1), items: d.items.filter((x) => x.id !== n.id) });
+    api.dismissNotifications([n.id]).catch(load);
+  };
+  const clearRead = () => {
+    setData((d) => d && { ...d, items: d.items.filter((x) => !x.read) });
+    api.dismissNotifications().catch(load);
+  };
+  const anyRead = (data?.items ?? []).some((n) => n.read);
   const openItem = (n: NotificationItem) => {
     if (!n.read) {
       setData((d) => d && { ...d, unread: Math.max(0, d.unread - 1), items: d.items.map((x) => (x.id === n.id ? { ...x, read: true } : x)) });
@@ -118,9 +127,13 @@ export function NotificationBell() {
               const Icon = iconFor(n);
               const urgent = n.stage === "overdue" || n.stage === "due" || n.stage === "today";
               return (
-                <li key={n.id}>
+                <li key={n.id} className="group/item relative">
+                  <button type="button" onClick={() => dismissOne(n)} aria-label={`Clear: ${n.title}`} title="Clear"
+                    className="absolute end-2 top-2 z-10 grid size-7 place-items-center rounded-md text-muted opacity-0 transition hover:bg-surface-3 hover:text-ink focus-visible:opacity-100 group-hover/item:opacity-100">
+                    <X size={14} />
+                  </button>
                   <button type="button" onClick={() => openItem(n)}
-                    className={clsx("relative flex w-full gap-3 px-4 py-3 text-start transition-colors hover:bg-surface-2", !n.read && "bg-accent-soft/45")}>
+                    className={clsx("relative flex w-full gap-3 py-3 pe-10 ps-4 text-start transition-colors hover:bg-surface-2", !n.read && "bg-accent-soft/45")}>
                     {!n.read && <span aria-hidden className="absolute inset-y-0 start-0 w-[3px] bg-accent" />}
                     <span className={clsx("mt-0.5 grid size-8 shrink-0 place-items-center rounded-full",
                       urgent ? "bg-critical-soft text-critical-ink" : "bg-surface-3 text-ink-2")}>
@@ -140,9 +153,15 @@ export function NotificationBell() {
               );
             })}
           </ul>
-          <div className="border-t border-line bg-surface-2 px-4 py-2.5 text-end">
+          <div className="flex items-center gap-3 border-t border-line bg-surface-2 px-4 py-2.5">
+            {anyRead && (
+              <button type="button" onClick={clearRead}
+                className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-ink-2 hover:text-ink hover:underline">
+                <Trash2 size={13} /> Clear read
+              </button>
+            )}
             <button type="button" onClick={() => { setOpen(false); navigate("/follow-ups"); }}
-              className="inline-flex items-center gap-1 text-[13px] font-medium text-accent-ink hover:underline">Open all follow-ups <ArrowRight size={13} /></button>
+              className="ms-auto inline-flex items-center gap-1 text-[13px] font-medium text-accent-ink hover:underline">Open all follow-ups <ArrowRight size={13} /></button>
           </div>
         </div>
       )}

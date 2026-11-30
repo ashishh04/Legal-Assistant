@@ -1,21 +1,40 @@
 import { useEffect, useState } from "react";
-import { Handshake, Pencil } from "lucide-react";
+import { Handshake, Pencil, Trash2 } from "lucide-react";
 import { api, recordsChanged } from "../../api";
 import { useToast } from "../../lib/toast";
 import { useSession } from "../../session";
 import type { CaseChanges, CaseDetail } from "../../types";
+import { DeleteDialog } from "../DeleteDialog";
 import { Dialog } from "../Dialog";
 import { Field, FormError, FormSection, Segmented, SelectInput, TextArea, TextInput } from "../forms";
 import { Button, Card, SectionTitle } from "../ui";
 import { ConsultationBadge, Level } from "./shared";
 
-export function CommercialCard({ c, onEdit }: { c: CaseDetail; onEdit?: () => void }) {
+export function CommercialCard({ c, onEdit, onCleared }: { c: CaseDetail; onEdit?: () => void; onCleared?: (c: CaseDetail) => void }) {
   const assessed = c.business_priority != null || c.consultation_required != null || c.commercial_relationship != null;
+  const [clearing, setClearing] = useState(false);
+  const toast = useToast();
   return (
     <Card className="p-6">
       <SectionTitle aside={onEdit && (
-        <Button variant="ghost" size="sm" icon={Pencil} onClick={onEdit} className="-me-2">{assessed ? "Edit" : "Assess"}</Button>
+        <span className="-me-2 flex items-center gap-1">
+          {assessed && onCleared && <Button variant="danger-ghost" size="sm" icon={Trash2} onClick={() => setClearing(true)}>Clear</Button>}
+          <Button variant="ghost" size="sm" icon={Pencil} onClick={onEdit}>{assessed ? "Edit" : "Assess"}</Button>
+        </span>
       )}>Commercial sensitivity</SectionTitle>
+      <DeleteDialog open={clearing} onClose={() => setClearing(false)} title="Clear the commercial assessment?" subtitle={c.case_id}
+        action="Clear assessment" restorable={false}
+        onDelete={async (reason) => {
+          const cleared: CaseChanges = { business_priority: null, consultation_required: null, commercial_relationship: null,
+            consultation_contact: null, consultation_notes: null };
+          const r = await api.updateCase(c.case_id, cleared, reason);
+          recordsChanged();
+          onCleared?.(r.case);
+          toast("success", "Commercial assessment cleared. The previous values stay in the audit trail.");
+        }}>
+        The business priority, the consultation requirement and the business considerations are emptied, as if the case
+        had not been assessed. The previous values stay in the case's audit trail.
+      </DeleteDialog>
       {!assessed ? (
         <p className="text-[13.5px] leading-relaxed text-ink-2">
           Not assessed yet. Record the business priority, and whether the business must be consulted before enforcement,

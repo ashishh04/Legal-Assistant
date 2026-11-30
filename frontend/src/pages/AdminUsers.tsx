@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Copy, KeyRound, Lock, Pencil, Power, Repeat, Search, ShieldCheck, UserPlus, Wand2 } from "lucide-react";
+import { ArchiveRestore, Copy, KeyRound, Lock, Pencil, Power, Repeat, Search, ShieldCheck, Trash2, UserPlus, Wand2 } from "lucide-react";
 import { api } from "../api";
+import { DeleteDialog } from "../components/DeleteDialog";
 import { Dialog } from "../components/Dialog";
 import { Field, FormError, SelectInput, TextInput } from "../components/forms";
 import { Avatar, Button, Card, Chip, EmptyState, PageHeader, SearchField, StatusPill } from "../components/ui";
@@ -36,6 +37,7 @@ export default function AdminUsers() {
   const [editing, setEditing] = useState<AdminUser | "new" | null>(null);
   const [password, setPassword] = useState<AdminUser | null>(null);
   const [access, setAccess] = useState<AdminUser | null>(null);
+  const [removing, setRemoving] = useState<AdminUser | null>(null);
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -67,8 +69,11 @@ export default function AdminUsers() {
   return (
     <>
       <PageHeader eyebrow="Administration" title="Users"
-        subtitle="Add people, give temporary passwords, turn access off and on, and view the portal as any user."
-        actions={<Button variant="primary" icon={UserPlus} onClick={() => setEditing("new")}>Add user</Button>} />
+        subtitle="Add people, edit them, give temporary passwords, turn access off and on, delete accounts, and view the portal as any user."
+        actions={<>
+          <Button variant="ghost" icon={ArchiveRestore} onClick={() => navigate("/admin/deleted")}>Deleted items</Button>
+          <Button variant="primary" icon={UserPlus} onClick={() => setEditing("new")}>Add user</Button>
+        </>} />
 
       <div className="mb-4 flex flex-wrap items-center gap-3 animate-fade-up">
         <SearchField icon={Search} value={q} onChange={setQ} placeholder="Name, e-mail, role or country" label="Find a user" className="flex-1 sm:max-w-[300px]" />
@@ -83,7 +88,7 @@ export default function AdminUsers() {
               <col className="w-[25%]" /><col className="w-[20%]" /><col className="w-[15%]" />
               <col className="w-[13%]" /><col className="w-[9%]" /><col className="w-[18%]" />
             </colgroup>
-            <thead className="border-b border-line bg-surface-2 text-left text-[12.5px] text-muted">
+            <thead className="border-b border-line bg-surface-2 text-left text-[11px] uppercase tracking-[0.12em] text-muted">
               <tr>
                 <th className="py-3 pe-3 ps-5 font-medium">Person</th>
                 <th className="px-3 py-3 font-medium">Role</th>
@@ -126,6 +131,7 @@ export default function AdminUsers() {
                           <Action icon={KeyRound} label={u.password === "not set" ? "Set a password" : "Reset the password"} iconOnly onClick={() => setPassword(u)} />
                           {u.source === "added" && <Action icon={Pencil} label="Edit details" iconOnly onClick={() => setEditing(u)} />}
                           <Action icon={Power} label={u.active ? "Disable the account" : "Enable the account"} iconOnly onClick={() => setAccess(u)} />
+                          <Action icon={Trash2} label="Delete the account" iconOnly danger onClick={() => setRemoving(u)} />
                         </span>
                       )}
                     </td>
@@ -143,14 +149,27 @@ export default function AdminUsers() {
       {data && editing && <UserDialog listing={data} user={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={changed} />}
       {password && <PasswordDialog user={password} onClose={() => setPassword(null)} onSaved={changed} />}
       {access && <AccessDialog user={access} onClose={() => setAccess(null)} onSaved={changed} />}
+      <DeleteDialog open={removing != null} onClose={() => setRemoving(null)} title={removing ? `Delete ${removing.full_name}'s account?` : ""}
+        subtitle={removing ? `${removing.email} · ${removing.entra_group}` : undefined} action="Delete account"
+        onDelete={async (reason) => {
+          if (!removing) return;
+          await api.deleteUser(removing.user_id, reason);
+          await changed();
+          toast("success", `${removing.full_name}'s account was deleted. You can restore it from Deleted items.`);
+        }}>
+        {removing?.full_name} leaves the users list and the sign-in page and can no longer sign in. Their name stays on the
+        cases and records they worked on. Anything they still own (open cases or follow-ups) must be given to someone else first.
+      </DeleteDialog>
     </>
   );
 }
 
-function Action({ icon: Icon, label, onClick, iconOnly = false }: { icon: typeof Repeat; label: string; onClick: () => void; iconOnly?: boolean }) {
+function Action({ icon: Icon, label, onClick, iconOnly = false, danger = false }:
+  { icon: typeof Repeat; label: string; onClick: () => void; iconOnly?: boolean; danger?: boolean }) {
   return (
     <button type="button" onClick={onClick} title={label} aria-label={label}
-      className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-ink-2 transition-colors hover:bg-surface-3 hover:text-ink">
+      className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium transition-colors ${danger
+        ? "text-muted hover:bg-critical-soft hover:text-critical-ink" : "text-ink-2 hover:bg-surface-3 hover:text-ink"}`}>
       <Icon size={15} />{!iconOnly && label}
     </button>
   );

@@ -3,9 +3,9 @@
     .venv\\Scripts\\python scripts\\check_features.py                        (this machine)
     sudo docker compose exec -T ferrero python - < scripts/check_features.py   (a server: inside the running container)
 
-- It starts the real application inside this process with an empty, temporary records store. Your own records, your
-  passwords and any Ferrero you have running are not touched, and nothing is kept afterwards. It sends no e-mail,
-  even where a mail service is configured.
+- It starts the real application inside this process with an empty, temporary records store and a copy of the search
+  index. Your own records, your index, your passwords and any Ferrero you have running are not touched, and nothing
+  is kept afterwards. It sends no e-mail, even where a mail service is configured.
 - It signs in as the platform administrator (with a temporary password made for this run) and works through each
   request with the same calls the web pages make.
 - Nothing is sent to the AI model service: the assistant's answers (R2-R4, R6, R7) are checked by hand in the browser.
@@ -21,7 +21,8 @@ import secrets
 import shutil
 import sys
 import tempfile
-from datetime import timedelta
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] if "__file__" in globals() else Path.cwd()  # piped in: no __file__
@@ -31,6 +32,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from ferrero.assistant.tools import ToolBox  # noqa: E402
 from ferrero.config import get_settings  # noqa: E402
 from ferrero.web.app import create_app  # noqa: E402
 
@@ -60,14 +62,29 @@ def ok(r, *codes):
     return r
 
 
+def wait_for(get, done, seconds: float = 60.0):
+    """Ask again until ``done(answer)`` (or the time is up); the last answer either way."""
+    end = time.monotonic() + seconds
+    while not done(answer := get()) and time.monotonic() < end:
+        time.sleep(0.25)
+    return answer
+
+
 def main() -> int:
     logging.getLogger("ferrero").setLevel(logging.ERROR)  # the report says it; the log needn't
     base = get_settings()  # reads .env into the environment ...
     for key in [k for k in os.environ if k.startswith("FERRERO_SMTP_")]:
         del os.environ[key]  # ... and the check never sends e-mail, even where a mail service is configured
     tmp = Path(tempfile.mkdtemp(prefix="ferrero-check-"))
+    data = tmp / "data"  # documents added during the check are indexed in this copy, never in your index
+    data.mkdir()
+    if base.index_path.is_file():
+        shutil.copy2(base.index_path, data / "index.sqlite")
+    if base.ocr_dir.is_dir():
+        shutil.copytree(base.ocr_dir, data / "ocr")
     admin_pw = "Check-" + secrets.token_urlsafe(12)
-    settings = dataclasses.replace(base, records_path=tmp, admin_password=admin_pw, demo_password=None)
+    settings = dataclasses.replace(base, data_dir=data, records_path=tmp / "records", admin_password=admin_pw,
+                                   demo_password=None)
     today = settings.today()
     app = create_app(settings)
     H = {"X-Ferrero": "1"}
@@ -175,6 +192,69 @@ def run(c, anon, other, settings, admin_pw, today) -> None:
     check(G2, "Evidence integrity check",
           lambda: ok(c.get(f"/api/evidence/{state['photo']}/verify")).json()["ok"] and "file unchanged since upload")
 
+    G3 = "Live document indexing (26 Nov)"
+    live, assistant = c.app.state.live, c.app.state.assistant
+    token = "chk" + secrets.token_hex(4)  # a word no other document contains
+    note = (f"Store visit note\n\nOn the visit for {state.get('case')} the shelf held VELLORA lookalike pralines sold "
+            f"by Check Trading LLC.\n\nReference {token}.").encode()
+
+    def need_live():
+        if live is None:
+            raise Warn("turned off in .env (FERRERO_LIVE_INDEX=false): new documents wait for the document sync")
+
+    def search_status():
+        items = ok(c.get(f"/api/cases/{state['case']}/evidence")).json()
+        return next(i["search"]["status"] for i in items if i["evidence_id"] == state["doc"])
+
+    def added():
+        need_live()
+        started = time.monotonic()
+        item = ok(c.post(f"/api/cases/{state['case']}/evidence", params={"file_name": "store-visit-note.txt",
+                         "category": "Other evidence"}, content=note, headers={"Content-Type": "text/plain"})).json()
+        state["doc"] = item["evidence_id"]
+        status = wait_for(search_status, lambda s: s != "Indexing")
+        assert status.startswith("Indexed"), status
+        took = time.monotonic() - started
+        return f"{state['doc']} 'Searchable by Ferrero' {'under a second' if took < 1 else f'{took:.0f} s'} after the upload"
+    check(G3, "A document added to a case is indexed within seconds", added)
+
+    def searched(uid):
+        principal = assistant.model.principal(uid)
+        return [s.doc_id for s in ToolBox(principal, assistant.model, assistant.index).run(
+            "search_case_documents", {"query": token}).sources]
+
+    def found():
+        need_live()
+        assert searched("U-07") == [state["doc"]], "the case owner's search does not find it"
+        assert searched("U-05") == [] and searched("U-10") == [], "found by someone outside the case's access"
+        assert token in str(ok(c.get(f"/api/documents/{state['doc']}")).json()["sections"])
+        assert as_user("U-05", lambda: c.get(f"/api/documents/{state['doc']}").status_code) == 404
+        return "the assistant's search finds it for the UAE case owner; KSA counsel and Procurement don't"
+    check(G3, "Ferrero finds the new document, within the access rules", found)
+
+    def library():
+        need_live()
+        if ok(c.get("/api/sync")).json()["live"]["library"]["source"] is None:
+            raise Warn("no library connected (SharePoint or FERRERO_DOCUMENTS_DIR): documents added in Ferrero only")
+        asked = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        assert ok(c.post("/api/sync/run")).json()["requested"]
+        lib = wait_for(lambda: ok(c.get("/api/sync")).json()["live"]["library"],
+                       lambda f: not f["running"] and (f["last_run"] or "") >= asked)
+        assert (lib["last_run"] or "") >= asked, "not checked"
+        assert not lib["last_error"], lib["last_error"]
+        every = f"every {lib['interval_minutes']} min" if lib["interval_minutes"] else "only on request"
+        return f"'Check for new documents' ran; also {every}; {lib['last_waiting']} scans waiting for text recognition"
+    check(G3, "The library is checked for new, changed and removed files", library)
+
+    def removed():
+        need_live()
+        ok(c.request("DELETE", f"/api/evidence/{state['doc']}", json={"reason": "Feature check"}))
+        code = wait_for(lambda: c.get(f"/api/documents/{state['doc']}").status_code, lambda s: s == 404)
+        assert code == 404, f"still served (HTTP {code})"
+        assert searched("U-07") == [], "still found by the search"
+        return "deleted -> out of the search within seconds (the administrator can restore it)"
+    check(G3, "A deleted document leaves the search", removed)
+
     def commercial():
         ok(c.patch(f"/api/cases/{state['case']}", json={"changes": {
             "business_priority": "High", "consultation_required": True, "commercial_relationship": "Customer"}}))
@@ -274,7 +354,7 @@ def run(c, anon, other, settings, admin_pw, today) -> None:
 
 def report(today) -> None:
     print(f"\nFerrero feature check - {today:%d %b %Y} - temporary copy, nothing saved\n")
-    order = ["Sign-in", "Users", "Case-management", "Demo feedback", "Technical proposal"]
+    order = ["Sign-in", "Users", "Case-management", "Demo feedback", "Live document", "Technical proposal"]
     groups = sorted(dict.fromkeys(r[0] for r in rows),
                     key=lambda g: next((i for i, k in enumerate(order) if g.startswith(k)), len(order)))
     for g in groups:

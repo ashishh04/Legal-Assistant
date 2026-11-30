@@ -116,6 +116,7 @@ class CaseModel:
         self.tables["fact_case"] = self._base_cases
         self._base_infringers = self.tables["dim_infringer"]
         self._cases = {r["case_id"]: r for r in self.tables["fact_case"].dicts()}
+        self._all_cases = self._cases  # including deleted ones: the document sync keeps their files ready for a restore
         self._pack_ids = frozenset(self._cases)
         self._records_by_case: dict[str, dict[str, list[dict]]] = {}
         self._marks = {r["mark_id"]: r for r in self.tables["dim_mark"].dicts()}
@@ -124,6 +125,7 @@ class CaseModel:
         self._users = {r["user_id"]: r for r in self._base_user_table.dicts()}
         self._extra_emails: dict[str, str] = {}
         self._disabled: frozenset[str] = frozenset()
+        self._hidden: frozenset[str] = frozenset()  # deleted cases: in no list, query, KPI or reminder
         self._docs_by_file = {r["title"]: r for r in self.tables["fact_document"].dicts()}
         self._docs_by_id = {r["doc_id"]: r for r in self.tables["fact_document"].dicts()}
         self._by_case: dict[str, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
@@ -174,19 +176,22 @@ class CaseModel:
     # ---------- the case records layered over the pack ----------
     def apply_overlay(self, case_fields: dict[str, dict[str, Any]], record_tables: dict[str, Table],
                       new_cases: list[dict[str, Any]] | None = None,
-                      new_infringers: list[dict[str, Any]] | None = None) -> None:
+                      new_infringers: list[dict[str, Any]] | None = None,
+                      hidden_cases: frozenset[str] | set[str] = frozenset()) -> None:
         """Show users' changes over the pack: cases and infringers registered in the app, changed case fields (per
-        case) and the record tables (RECORD_TABLES).
+        case) and the record tables (RECORD_TABLES). ``hidden_cases``: deleted cases, left out of everything (their
+        child rows go with them, as the snapshots keep only the rows of visible cases).
 
         Replaces any earlier overlay. Derived columns (lead counsel's name, days open) follow the changed fields.
         Cached snapshots are dropped, so the next query sees the change.
         """
+        hidden = frozenset(hidden_cases)
         cols = self._base_cases.columns
         at = {c: i for i, c in enumerate(cols)}
         icols = self._base_infringers.columns
         infringers_table = Table("dim_infringer", icols, self._base_infringers.types,
                                  self._base_infringers.rows + [tuple(r.get(c) for c in icols) for r in new_infringers or []])
-        rows = []
+        rows, hidden_rows = [], []
         for row in self._base_cases.rows + [tuple(r.get(c) for c in cols) for r in new_cases or []]:
             changes = case_fields.get(row[at["case_id"]])
             if changes:
@@ -199,7 +204,7 @@ class CaseModel:
                     r[at["lead_counsel"]] = owner["full_name"]
                 r[at["days_open"]] = self._days_open(r[at["opened_date"]], r[at["closed_date"]], r[at["status"]])
                 row = tuple(r)
-            rows.append(row)
+            (hidden_rows if row[at["case_id"]] in hidden else rows).append(row)
         cases_table = Table("fact_case", cols, self._base_cases.types, rows)
         tables = {**{k: v for k, v in self.tables.items() if k not in RECORD_TABLES}, "fact_case": cases_table,
                   "dim_infringer": infringers_table, **{k: v for k, v in record_tables.items() if k in RECORD_TABLES}}
@@ -209,11 +214,18 @@ class CaseModel:
                 for r in tables[name].dicts():
                     by_case[r["case_id"]][name].append(r)
         cases = {r["case_id"]: r for r in cases_table.dicts()}
+        all_cases = {**cases, **{row[at["case_id"]]: dict(zip(cols, row)) for row in hidden_rows}}
         with self._lock:
             tables["dim_user"] = self.tables["dim_user"]  # the directory may have changed meanwhile (set_directory)
             self.tables, self._cases, self._records_by_case = tables, cases, by_case
+            self._all_cases = all_cases
             self._infringers = {r["infringer_id"]: r for r in infringers_table.dicts()}
+            self._hidden = hidden
             self._snapshots.clear()
+
+    def hidden_cases(self) -> frozenset[str]:
+        """Deleted cases: the document search and the documents list leave their files out too."""
+        return self._hidden
 
     def in_pack(self, case_id: str) -> bool:
         """Whether the case is in the tracker as delivered (the dashboards' data), not registered in the app."""
@@ -247,7 +259,9 @@ class CaseModel:
 
     # ---------- unfiltered lookups (for the sync, which assigns access metadata) ----------
     def case(self, case_id: str) -> dict[str, Any] | None:
-        return self._cases.get(case_id)
+        """Any case, deleted ones included: the sync indexes their files too (searches leave them out), so a restored
+        case has its documents back at once."""
+        return self._all_cases.get(case_id)
 
     def catalogue_entry(self, file_name: str) -> dict[str, Any] | None:
         return self._docs_by_file.get(file_name)
@@ -257,7 +271,7 @@ class CaseModel:
 
     def case_names(self, case_id: str) -> list[str]:
         """Names a genuine document of this case would mention: its mark and the infringer, in English and Arabic."""
-        c = self._cases.get(case_id)
+        c = self._all_cases.get(case_id)
         if c is None:
             return []
         mark = self._marks.get(c["mark_id"], {})

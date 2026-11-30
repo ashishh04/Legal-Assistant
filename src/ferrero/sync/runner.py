@@ -172,8 +172,11 @@ class SyncResult:
 
 
 def run_sync(source: Source, index: DocumentIndex, model: CaseModel, *, full: bool = False,
-             verify_content: bool = True, status_csv: Path | None = None, ocr: OcrReader | None = None) -> SyncResult:
-    """``ocr`` gives scans their recognised text (from the OCR cache, or an engine); without it scans wait."""
+             verify_content: bool = True, status_csv: Path | None = None, ocr: OcrReader | None = None,
+             corroborate: bool = True) -> SyncResult:
+    """``ocr`` gives scans their recognised text (from the OCR cache, or an engine); without it scans wait.
+    ``corroborate=False``: the source's own records tie each file to its case (documents uploaded to a case in the
+    app), so the text need not mention the case's mark or parties (an invoice often doesn't)."""
     result = SyncResult(source.name)
     state_key = f"cursor:{source.name}"
     cursor = None if full else index.get_state(state_key)
@@ -235,7 +238,7 @@ def run_sync(source: Source, index: DocumentIndex, model: CaseModel, *, full: bo
             continue
 
         names = model.case_names(record.case_id)
-        if not corroborates(text, names):
+        if corroborate and not corroborates(text, names):
             mismatch = (f"Content does not match {record.case_id} in the case tracker "
                         f"(no mention of {' or '.join(names[::2]) or 'its mark or parties'})")
             if verify_content and not catalogued:

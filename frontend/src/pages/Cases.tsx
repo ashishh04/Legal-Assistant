@@ -86,7 +86,7 @@ export default function Cases() {
               <col /><col className="w-[86px]" /><col className="w-[152px]" /><col className="w-[188px]" />
               <col className="w-[162px]" /><col className="w-[104px]" /><col className="w-[118px]" />
             </colgroup>
-            <thead className="border-b border-line bg-surface-2 text-left text-[12.5px] text-muted">
+            <thead className="border-b border-line bg-surface-2 text-left text-[11px] uppercase tracking-[0.12em] text-muted">
               <tr>
                 <Th label="Case" first onClick={() => toggleSort("case_id")} sort={sort.key === "case_id" ? sort.dir : 0} />
                 <th className="px-3 py-3 font-medium">Country</th>
@@ -166,7 +166,7 @@ function Th({ label, onClick, sort, align, first, last }: { label: string; onCli
   return (
     <th className={clsx("py-3 font-medium", first ? "pe-3 ps-5" : last ? "pe-5 ps-3" : "px-3", align === "right" && "text-right")}
       aria-sort={sort === 0 ? "none" : sort === 1 ? "ascending" : "descending"}>
-      <button type="button" onClick={onClick} className={clsx("inline-flex items-center gap-1 transition-colors hover:text-ink", sort !== 0 && "font-semibold text-ink")}>
+      <button type="button" onClick={onClick} className={clsx("inline-flex items-center gap-1 uppercase transition-colors hover:text-ink", sort !== 0 && "font-semibold text-ink")}>
         {label}<Icon size={12} className={sort === 0 ? "opacity-50" : undefined} />
       </button>
     </th>

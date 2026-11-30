@@ -57,6 +57,14 @@ CREATE TABLE IF NOT EXISTS disabled_users (
     disabled_by    TEXT NOT NULL,
     disabled_at    TEXT NOT NULL
 );
+-- Accounts the administrator deleted: gone from the users list and the sign-in page, and unable to sign in. The
+-- person's name stays on the records they worked on; the administrator can restore the account (the row goes).
+CREATE TABLE IF NOT EXISTS deleted_users (
+    user_id        TEXT PRIMARY KEY,
+    deleted_by     TEXT NOT NULL,
+    deleted_at     TEXT NOT NULL,
+    reason         TEXT NOT NULL
+);
 -- What the administrator did: users added and changed, passwords set, switches into another user's view.
 CREATE TABLE IF NOT EXISTS admin_log (
     seq            INTEGER PRIMARY KEY AUTOINCREMENT,

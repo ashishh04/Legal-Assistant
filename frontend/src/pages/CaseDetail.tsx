@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
-  ArrowLeft, CalendarClock, ChartPie, ChevronRight, FileText, Gavel, Handshake, Lock, Pencil, ScanLine, Sparkles,
+  ArrowLeft, CalendarClock, ChartPie, ChevronRight, FileText, Gavel, Handshake, Lock, Pencil, ScanLine, Sparkles, Trash2,
 } from "lucide-react";
-import { ApiError, api } from "../api";
+import { ApiError, api, recordsChanged } from "../api";
+import { DeleteDialog } from "../components/DeleteDialog";
+import { useToast } from "../lib/toast";
 import { AuditPanel } from "../components/case/AuditPanel";
 import { CaseEditDialog } from "../components/case/CaseEditDialog";
 import { BusinessDialog, CommercialCard } from "../components/case/CommercialPanel";
@@ -35,7 +37,8 @@ export default function CaseDetail() {
     () => (user ? api.case(caseId) : Promise.resolve(null)), [user?.user_id, caseId, meta?.demo_today]);
   const [c, setC] = useState<Detail | null>(null);
   useEffect(() => setC(fetched), [fetched]);
-  const [editing, setEditing] = useState<"case" | "business" | "assign" | "close" | null>(null);
+  const [editing, setEditing] = useState<"case" | "business" | "assign" | "close" | "delete" | null>(null);
+  const toast = useToast();
   const [newFollowUp, setNewFollowUp] = useState(false);
   const followUpStarted = useCallback(() => setNewFollowUp(false), []);
   const refresh = useCallback(() => reload(), [reload]);
@@ -85,6 +88,7 @@ export default function CaseDetail() {
           </div>
           <div className="order-last mt-5 flex flex-wrap gap-2 lg:order-none lg:mt-0">
             {c.permissions.edit && <Button icon={Pencil} onClick={() => setEditing("case")}>Update case</Button>}
+            {c.permissions.delete && <Button variant="danger-ghost" icon={Trash2} onClick={() => setEditing("delete")}>Delete</Button>}
             {meta?.embedded_dashboards && !c.registered_in_app && (
               <Button icon={ChartPie} onClick={() => navigate(`/dashboards?d=DS-1&case=${encodeURIComponent(c.case_id)}`)}>
                 Case dashboard
@@ -92,7 +96,7 @@ export default function CaseDetail() {
             )}
             <Button variant="primary" icon={Sparkles} onClick={() => ask()}>Ask Ferrero about this case</Button>
           </div>
-          <h1 className="font-display mt-3 text-balance text-[28px] font-[540] leading-[1.1] text-ink sm:text-[34px] lg:col-span-2">{c.title}</h1>
+          <h1 className="font-display mt-3 text-balance text-[32px] font-semibold leading-[1.08] text-heading sm:text-[40px] lg:col-span-2">{c.title}</h1>
           <p className="mt-2 text-[14.5px] text-ink-2 lg:col-span-2">{c.court_name ? `${c.court_name}, ` : ""}{c.country}</p>
           <div className="mt-4 flex flex-wrap items-center gap-1.5 lg:col-span-2">
               <Chip tone={open ? "accent" : "neutral"}>
@@ -190,7 +194,7 @@ export default function CaseDetail() {
           </Card>
 
           <div className="flex min-w-0 flex-col gap-5 lg:col-span-3">
-            <CommercialCard c={c} onEdit={c.permissions.edit ? () => setEditing("business") : undefined} />
+            <CommercialCard c={c} onEdit={c.permissions.edit ? () => setEditing("business") : undefined} onCleared={setC} />
             <Card className="p-6">
               <SectionTitle aside={docs && <span className="tabular text-[12.5px] text-muted">{docs.filter((d) => d.text_searchable).length} of {docs.length} searchable by Ferrero</span>}>
                 Documents on file
@@ -216,6 +220,17 @@ export default function CaseDetail() {
       <BusinessDialog c={c} open={editing === "business"} onClose={() => setEditing(null)} onSaved={setC} />
       <AssignDialog c={c} open={editing === "assign"} onClose={() => setEditing(null)} onSaved={setC} />
       <CloseCaseDialog c={c} open={editing === "close"} onClose={() => setEditing(null)} onSaved={setC} />
+      <DeleteDialog open={editing === "delete"} onClose={() => setEditing(null)} title={`Delete ${c.case_id}?`} subtitle={c.title}
+        confirmWord={c.case_id} action="Delete case"
+        onDelete={async (reason) => {
+          await api.deleteCase(c.case_id, reason);
+          recordsChanged();
+          toast("success", `${c.case_id} was deleted. The administrator can restore it from Deleted items.`);
+          navigate("/cases", { replace: true });
+        }}>
+        The case leaves every list, figure, reminder and the assistant, together with its evidence, follow-ups,
+        trademark comparison and documents.
+      </DeleteDialog>
     </>
   );
 }

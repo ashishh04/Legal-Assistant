@@ -2,8 +2,8 @@ import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
-  BriefcaseBusiness, CalendarClock, CalendarDays, ChartPie, ExternalLink, Eye, FileText, LayoutDashboard, Menu, Moon, Search,
-  Sparkles, Sun, Undo2, UsersRound, X,
+  ArchiveRestore, BriefcaseBusiness, CalendarClock, CalendarDays, ChartPie, ExternalLink, Eye, FileText, LayoutDashboard, Menu,
+  Moon, Search, Sparkles, Sun, Undo2, UsersRound, X,
 } from "lucide-react";
 import { useToast } from "../lib/toast";
 import { fmtDate } from "../lib/format";
@@ -56,7 +56,7 @@ export function Shell() {
         <main className="min-h-0 flex-1 overflow-y-auto">
           {bootError ? (
             <div className="mx-auto max-w-xl px-6 py-24 text-center text-ink-2">
-              <div className="font-display text-[22px] font-[540] text-ink">Ferrero is temporarily unavailable</div>
+              <div className="font-display text-[26px] font-semibold text-heading">Ferrero is temporarily unavailable</div>
               <p className="mt-2 text-[14px]">Please refresh the page in a moment.</p>
             </div>
           ) : (
@@ -108,13 +108,13 @@ function NavItem({ to, label, icon: IconCmp, end }: { to: string; label: string;
   return (
     <NavLink to={to} end={end}
       className={({ isActive }) => clsx(
-        "group relative flex h-10 items-center gap-3 rounded-lg px-3 text-[14px] transition-colors",
+        "group relative flex h-10 items-center gap-3 rounded-md px-3 text-[14px] tracking-[0.01em] transition-colors",
         isActive ? "bg-sidebar-2 font-medium text-on-brand" : "text-sidebar-muted hover:bg-sidebar-2 hover:text-on-brand",
       )}>
       {({ isActive }) => (
         <>
-          <span aria-hidden className={clsx("absolute inset-y-2.5 -start-3 w-[3px] rounded-e-full transition-colors", isActive ? "bg-brand-accent" : "bg-transparent")} />
-          <IconCmp size={18} strokeWidth={1.7} className={clsx("shrink-0 transition-colors", isActive ? "text-brand-accent" : "text-sidebar-muted group-hover:text-on-brand")} />
+          <span aria-hidden className={clsx("absolute inset-y-2 -start-3 w-[3px] transition-opacity", isActive ? "foil-strip opacity-100" : "opacity-0")} />
+          <IconCmp size={18} strokeWidth={1.6} className={clsx("shrink-0 transition-colors", isActive ? "text-brand-accent" : "text-sidebar-muted group-hover:text-brand-accent")} />
           {label}
         </>
       )}
@@ -123,23 +123,24 @@ function NavItem({ to, label, icon: IconCmp, end }: { to: string; label: string;
 }
 
 function NavLabel({ children }: { children: string }) {
-  return <div className="px-3 pb-2 pt-1 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-sidebar-muted/75">{children}</div>;
+  return <div className="px-3 pb-2 pt-1 text-[10px] font-semibold uppercase tracking-[0.26em] text-brand-accent/75">{children}</div>;
 }
 
 function Sidebar() {
   const { meta, user } = useSession();
   return (
     <div className="sidebar-surface flex h-full flex-col text-sidebar-ink">
-      <Link to="/" className="flex h-16 shrink-0 items-center px-5" aria-label="Ferrero Case Intelligence: overview">
+      <Link to="/" className="flex h-[88px] shrink-0 items-center px-6" aria-label="Ferrero Case Intelligence: overview">
         <Brand onDark />
       </Link>
-      <div className="brand-rule mx-5 opacity-60" />
+      <div className="gold-rule mx-5 text-brand-accent/55" aria-hidden><span className="diamond size-[5px]" /></div>
       <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3 pt-5" aria-label="Main">
         <NavLabel>Workspace</NavLabel>
         {NAV.map((item) => <NavItem key={item.to} {...item} />)}
         {user?.is_admin && <>
           <div className="pt-5"><NavLabel>Administration</NavLabel></div>
           <NavItem to="/admin/users" label="Users" icon={UsersRound} />
+          <NavItem to="/admin/deleted" label="Deleted items" icon={ArchiveRestore} />
         </>}
       </nav>
       <div className="flex flex-col gap-3 p-3">
@@ -178,10 +179,10 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
   };
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 border-b border-line bg-page/85 px-3 backdrop-blur-xl sm:gap-3 sm:px-8 2xl:px-10">
+    <header className="foil-top sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 border-b border-line bg-surface/90 px-3 backdrop-blur-xl sm:gap-3 sm:px-8 2xl:px-10">
       <IconButton icon={Menu} className="lg:hidden" onClick={onMenu} aria-label="Open menu" />
       <form className="flex min-w-0 max-w-[440px] flex-1" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        <label className="flex h-9 w-full items-center gap-2.5 rounded-lg border border-line-strong bg-surface px-3 text-[13.5px] shadow-card transition-colors focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
+        <label className="flex h-9 w-full items-center gap-2.5 rounded-sm border border-line-strong bg-page/60 px-3 text-[13.5px] transition-colors hover:border-accent-line focus-within:border-accent focus-within:bg-surface focus-within:ring-2 focus-within:ring-accent/20">
           <Search size={15} className="shrink-0 text-muted" />
           <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search cases, parties, marks…"
             className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-muted" aria-label="Search cases" />
@@ -222,10 +223,10 @@ function AssistantDrawer() {
       <div className="absolute inset-0 bg-scrim/45 backdrop-blur-[2px] animate-fade-in" onClick={closeAssistant} />
       <section role="dialog" aria-label="Ferrero assistant"
         className="absolute inset-y-0 end-0 flex w-[min(600px,100vw)] flex-col border-s border-line bg-page shadow-overlay animate-slide-in">
-        <div className="flex h-16 shrink-0 items-center gap-3 border-b border-line bg-surface px-5">
+        <div className="foil-top flex h-16 shrink-0 items-center gap-3 border-b border-line bg-surface px-5">
           <Monogram size={34} />
           <div className="min-w-0 flex-1">
-            <div className="text-[14.5px] font-semibold text-ink">Ferrero Assistant</div>
+            <div className="font-display text-[19px] font-semibold leading-tight text-heading">Ferrero Assistant</div>
             <div className="truncate text-[12.5px] text-muted">
               {assistant.caseId ? `Focused on ${assistant.caseId}` : "All cases and documents you can access"} · as {user.full_name}
             </div>

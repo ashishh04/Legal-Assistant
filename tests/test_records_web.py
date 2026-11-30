@@ -33,8 +33,8 @@ def test_meta_users_and_case_page_carry_what_the_forms_need(client):
     assert [k["kind"] for k in options["follow_up_kinds"]][0] == "Compliance deadline"
     users = {u["user_id"]: u for u in client.get("/api/users").json()}
     assert users["U-04"]["can_edit"] and not users["U-10"]["can_edit"] and users["U-05"]["case_groups"] == ["Legal-KSA"]
-    page = client.get("/api/cases/TM-2026-417").json()
-    assert page["permissions"] == {"edit": True, "evidence": True, "add_evidence": True}
+    page = client.get("/api/cases/TM-2026-417").json()  # Youssef owns this case, so he may also delete it
+    assert page["permissions"] == {"edit": True, "evidence": True, "add_evidence": True, "delete": True}
     assert page["counts"] == {"evidence": 0, "follow_ups_open": 0, "audit": 0}
     assert page["consultation_required"] is None and page["business_priority"] is None
     sign_in(client, "U-10")

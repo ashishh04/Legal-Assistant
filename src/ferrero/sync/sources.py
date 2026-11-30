@@ -85,6 +85,9 @@ class LocalFolderSource:
         self.library_path_for = library_path_for
         self.site_root = site_root.rstrip("/")
         self.manifest = manifest or {}
+        # relative path -> (size, modification time, version): a file is only read again when either changes, so a
+        # source kept for repeated checks (the app's background sync) lists hundreds of files cheaply
+        self._versions: dict[str, tuple[int, int, str]] = {}
 
     def changes(self, cursor: str | None = None) -> Changes:
         if not self.root.is_dir():
@@ -96,11 +99,17 @@ class LocalFolderSource:
             rel = path.relative_to(self.root).as_posix()
             hints = self.manifest.get(path.name, {})
             mapped = hints.get("library_path") or (self.library_path_for(path.name) if self.library_path_for else None)
-            modified = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
+            stat = path.stat()
+            modified = datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(timespec="seconds")
+            known = self._versions.get(rel)
+            if known and known[:2] == (stat.st_size, stat.st_mtime_ns):
+                version = known[2]
+            else:
+                version = hashlib.sha256(path.read_bytes()).hexdigest()[:20]
+                self._versions[rel] = (stat.st_size, stat.st_mtime_ns, version)
             files.append(SourceFile(
                 key=rel, name=path.name, library_path=mapped or f"{self.site_root}/{rel}",
-                version=hashlib.sha256(path.read_bytes()).hexdigest()[:20], modified_at=modified, read=path.read_bytes,
-                hints=hints,
+                version=version, modified_at=modified, read=path.read_bytes, hints=hints,
             ))
         return Changes(files, [], complete=True, cursor=None)
 

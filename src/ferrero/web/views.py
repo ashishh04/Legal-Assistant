@@ -120,15 +120,16 @@ def case_list(model: CaseModel, principal: Principal) -> list[dict[str, Any]]:
         conn.close()
 
 
-def documents(index: DocumentIndex, principal: Principal) -> dict[str, Any]:
-    """The document sync's status, as far as this principal may see it."""
+def documents(index: DocumentIndex, principal: Principal, hidden_cases: frozenset[str] = frozenset()) -> dict[str, Any]:
+    """The document sync's status, as far as this principal may see it (deleted cases' files left out)."""
     if not principal.sees_documents:
         return {"documents": [], "counts": {}, "visible": False}
     sees_everything = principal.role.case_groups == frozenset(CASE_GROUPS)
     rows = [r for r in index.catalogue()
-            if (r["access_group"] and principal.sees_group(r["access_group"])) or (not r["access_group"] and sees_everything)]
+            if ((r["access_group"] and principal.sees_group(r["access_group"])) or (not r["access_group"] and sees_everything))
+            and not (r["case_id"] and r["case_id"] in hidden_cases)]
     keep = ("doc_id", "case_id", "file_name", "doc_type", "language", "access_group", "sensitivity", "library_path",
-            "extraction", "ocr_confidence", "pages", "index_status", "skip_reason", "passages", "indexed_at")
+            "extraction", "ocr_confidence", "pages", "index_status", "skip_reason", "passages", "indexed_at", "source")
     counts: dict[str, int] = {}
     for r in rows:
         counts[r["index_status"]] = counts.get(r["index_status"], 0) + 1

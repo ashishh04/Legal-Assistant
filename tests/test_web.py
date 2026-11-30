@@ -93,7 +93,7 @@ def test_case_list_detail_and_sync_status_are_scoped(settings, model, index, fak
     assert detail["awarded_amount_local"] == 2288000
     assert any(d["text_searchable"] for d in detail["documents_on_file"])
     sign_in(c, "U-10")
-    assert c.get("/api/sync").json() == {"documents": [], "counts": {}, "visible": False}
+    assert c.get("/api/sync").json() == {"documents": [], "counts": {}, "visible": False, "live": None}
 
 
 def test_errors_are_reported_in_the_stream(settings, model, index, fake_claude):

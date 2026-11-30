@@ -4,9 +4,9 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 /** A modal dialog: Escape and the backdrop close it, focus moves in and returns, the page behind doesn't scroll. */
-export function Dialog({ open, onClose, title, subtitle, icon, children, footer, wide = false, busy = false }: {
+export function Dialog({ open, onClose, title, subtitle, icon, children, footer, wide = false, busy = false, tone = "accent" }: {
   open: boolean; onClose: () => void; title: ReactNode; subtitle?: ReactNode; icon?: ReactNode; children: ReactNode;
-  footer?: ReactNode; wide?: boolean; busy?: boolean;
+  footer?: ReactNode; wide?: boolean; busy?: boolean; tone?: "accent" | "critical";
 }) {
   const titleId = useId();
   const panel = useRef<HTMLElement>(null);
@@ -35,9 +35,10 @@ export function Dialog({ open, onClose, title, subtitle, icon, children, footer,
         className={clsx("relative my-auto flex max-h-[calc(100vh-2rem)] w-full flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-overlay outline-none animate-pop-in",
           wide ? "max-w-[900px]" : "max-w-[580px]")}>
         <header className="flex items-start gap-3.5 border-b border-line px-6 py-4">
-          {icon && <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-full border border-accent-line bg-accent-soft text-accent-ink">{icon}</span>}
+          {icon && <span className={clsx("mt-0.5 grid size-9 shrink-0 place-items-center rounded-full border",
+            tone === "critical" ? "border-critical-line bg-critical-soft text-critical-ink" : "border-accent-line bg-accent-soft text-accent-ink")}>{icon}</span>}
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-[17px] font-semibold leading-snug text-ink">{title}</h2>
+            <h2 id={titleId} className="font-display text-[23px] font-semibold leading-tight text-heading">{title}</h2>
             {subtitle && <p className="mt-0.5 text-[13px] leading-relaxed text-ink-2">{subtitle}</p>}
           </div>
           <button type="button" data-close onClick={onClose} disabled={busy} aria-label="Close"

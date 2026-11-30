@@ -85,7 +85,7 @@ export default function FollowUps() {
             <div className="flex items-center gap-2.5 border-b border-line bg-surface-2 px-6 py-3">
               <span aria-hidden className={clsx("size-2 rounded-full",
                 state === "overdue" ? "bg-critical" : state === "today" ? "bg-warning" : state === "soon" ? "bg-accent" : "bg-line-strong")} />
-              <h2 className="text-[14px] font-semibold text-ink">{title}</h2>
+              <h2 className="font-display text-[20px] font-semibold leading-tight text-heading">{title}</h2>
               <span className="tabular rounded-full bg-surface-3 px-1.5 py-px text-[11.5px] font-semibold text-ink-2">{grouped[state].length}</span>
             </div>
             <ul className="divide-y divide-line">
@@ -96,7 +96,7 @@ export default function FollowUps() {
         {resolved.length > 0 && (
           <Card className="overflow-hidden">
             <div className="border-b border-line bg-surface-2 px-6 py-3">
-              <h2 className="text-[14px] font-semibold text-ink">Recently resolved</h2>
+              <h2 className="font-display text-[20px] font-semibold leading-tight text-heading">Recently resolved</h2>
             </div>
             <ul className="divide-y divide-line">
               {resolved.map((i) => (

@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { useEffect, useMemo, useState } from "react";
-import { Ban, BellRing, CalendarClock, CalendarPlus, Check, CircleCheck, Gavel, Pencil, Plus, TriangleAlert } from "lucide-react";
+import { Ban, BellRing, CalendarClock, CalendarPlus, Check, CircleCheck, Gavel, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { ApiError, api, recordsChanged } from "../../api";
 import { addDays, daysFrom, fmtDate, fmtDateTime, relativeDays } from "../../lib/format";
 import { useApi } from "../../lib/hooks";
@@ -8,9 +8,10 @@ import { deadlineState } from "../../lib/labels";
 import { useToast } from "../../lib/toast";
 import { useSession } from "../../session";
 import type { CaseDetail, Decision, FollowUp } from "../../types";
+import { DeleteDialog } from "../DeleteDialog";
 import { Dialog } from "../Dialog";
 import { Field, FormError, SelectInput, TextArea, TextInput } from "../forms";
-import { Button, Card, Chip, EmptyState, SectionTitle, StatusPill } from "../ui";
+import { Button, Card, Chip, EmptyState, IconButton, SectionTitle, StatusPill } from "../ui";
 import { GateNotice, useOwners } from "./shared";
 
 export function DuePill({ days, lead = 7 }: { days: number; lead?: number }) {
@@ -48,6 +49,8 @@ export function FollowUpsPanel({ c, onChanged, startNew = false, onStarted }:
   const [creating, setCreating] = useState(false);
   const [resolving, setResolving] = useState<FollowUp | null>(null);
   const [editing, setEditing] = useState<FollowUp | null>(null);
+  const [deleting, setDeleting] = useState<FollowUp | null>(null);
+  const toast = useToast();
   const canEdit = c.permissions.edit;
   useEffect(() => {
     if (startNew && canEdit) setCreating(true);
@@ -103,6 +106,7 @@ export function FollowUpsPanel({ c, onChanged, startNew = false, onStarted }:
                       <div className="mt-3.5 flex flex-wrap gap-2">
                         <Button variant={decide ? "primary" : "secondary"} icon={CircleCheck} onClick={() => setResolving(f)}>Record decision</Button>
                         <Button variant="ghost" icon={Pencil} onClick={() => setEditing(f)}>Change or extend</Button>
+                        <Button variant="danger-ghost" icon={Trash2} onClick={() => setDeleting(f)} className="ms-auto">Delete</Button>
                       </div>
                     )}
                   </div>
@@ -126,6 +130,10 @@ export function FollowUpsPanel({ c, onChanged, startNew = false, onStarted }:
                     <div className="mt-1 text-[12.5px] text-muted">{f.resolved_by} · {fmtDateTime(f.resolved_at)} · owner {f.owner_name}</div>
                     {f.decision_note && <p className="mt-2 border-s-2 border-accent ps-3 text-[13px] leading-relaxed text-ink-2" dir="auto">{f.decision_note}</p>}
                   </div>
+                  {canEdit && (
+                    <IconButton icon={Trash2} size={32} onClick={() => setDeleting(f)} aria-label={`Delete follow-up ${f.follow_up_id}`}
+                      title="Delete" className="self-start text-muted hover:bg-critical-soft hover:text-critical-ink" />
+                  )}
                 </li>
               ))}
             </ul>
@@ -178,6 +186,16 @@ export function FollowUpsPanel({ c, onChanged, startNew = false, onStarted }:
       {creating && <FollowUpDialog c={c} onClose={() => setCreating(false)} onSaved={changed} />}
       {resolving && <ResolveDialog c={c} f={resolving} onClose={() => setResolving(null)} onSaved={changed} />}
       {editing && <EditFollowUpDialog c={c} f={editing} onClose={() => setEditing(null)} onSaved={changed} />}
+      <DeleteDialog open={deleting != null} onClose={() => setDeleting(null)} title="Delete this follow-up?"
+        subtitle={deleting ? `${deleting.follow_up_id} · ${deleting.title}` : undefined} action="Delete follow-up"
+        onDelete={async (reason) => {
+          if (!deleting) return;
+          await api.deleteFollowUp(deleting.follow_up_id, reason);
+          changed();
+          toast("success", `${deleting.follow_up_id} deleted. Its reminders stop.`);
+        }}>
+        It leaves the case, the follow-ups list and the reminders.
+      </DeleteDialog>
     </div>
   );
 }

@@ -65,6 +65,10 @@ class Settings:
     fallback_model: str | None = None  # client-side refusal fallback on Foundry / Bedrock (first-party uses "default")
     max_tool_rounds: int = 8
     documents_path: Path | None = None  # FERRERO_DOCUMENTS_DIR; default: documents_full, then documents_150, then documents
+    # Live document index (ferrero.sync.live): while the app runs, uploaded documents are indexed at once and the
+    # library is checked for new or changed files every sync_minutes. Off unless set (the app turns it on from the env).
+    live_index: bool = False            # FERRERO_LIVE_INDEX (default on in the app)
+    sync_minutes: int = 0               # FERRERO_SYNC_MINUTES (default 5 in the app; 0: uploads only, no library checks)
     # Text recognition for scans (Unlimited-OCR-2; see ferrero.ocr)
     ocr_engine: str = "auto"            # auto: the OCR server if FERRERO_OCR_URL is set, else the cache only
     ocr_url: str | None = None          # OpenAI-compatible endpoint serving Unlimited-OCR-2 (e.g. Baidu's SGLang build)
@@ -224,6 +228,8 @@ def get_settings() -> Settings:
         fallback_model=env("FERRERO_FALLBACK_MODEL") or ("claude-opus-4-8" if provider == "foundry" else None),
         max_tool_rounds=int(env("FERRERO_MAX_TOOL_ROUNDS", "8")),
         documents_path=_path(env("FERRERO_DOCUMENTS_DIR"), None) if env("FERRERO_DOCUMENTS_DIR") else None,
+        live_index=env("FERRERO_LIVE_INDEX", "true").lower() in ("true", "1", "yes"),
+        sync_minutes=int(env("FERRERO_SYNC_MINUTES", "5")),
         ocr_engine=env("FERRERO_OCR_ENGINE", "auto").lower(),
         ocr_url=env("FERRERO_OCR_URL") or None,
         ocr_model_path=_path(env("FERRERO_OCR_MODEL_DIR"), None) if env("FERRERO_OCR_MODEL_DIR") else None,

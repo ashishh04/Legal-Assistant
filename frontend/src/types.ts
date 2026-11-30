@@ -296,8 +296,41 @@ export interface CaseDetail {
   follow_ups: { follow_up_id: string; kind: string; title: string; owner_name: string; due_date: string; status: string; decision: string | null }[];
   mark_comparison: ComparisonEntry | null;
   registered_in_app: boolean;
-  permissions: { edit: boolean; evidence: boolean; add_evidence: boolean };
+  /** delete: the case owner, Legal Operations, Leadership and the administrator may delete the case. */
+  permissions: { edit: boolean; evidence: boolean; add_evidence: boolean; delete: boolean };
   counts: { evidence: number | null; follow_ups_open: number; audit: number };
+}
+
+/** A deleted record: hidden everywhere, never erased; the administrator can restore it. */
+export type DeletedKind = "case" | "evidence" | "follow_up" | "comparison";
+
+export interface DeletedRecord {
+  kind: DeletedKind;
+  kind_label: string;
+  ref_id: string;
+  case_id: string;
+  title: string;
+  deleted_by: string;
+  deleted_at: string;
+  reason: string;
+  /** a child record whose case is deleted too: it shows again only once the case is restored */
+  case_deleted: boolean;
+}
+
+export interface DeletedAccount {
+  user_id: string;
+  full_name: string;
+  job_title: string;
+  email: string;
+  entra_group: string;
+  deleted_by: string;
+  deleted_at: string;
+  reason: string;
+}
+
+export interface DeletedItems {
+  records: DeletedRecord[];
+  users: DeletedAccount[];
 }
 
 /** Choices for registering a case (GET /api/register/options), limited to the countries the user covers. */
@@ -433,6 +466,16 @@ export interface EvidenceItem {
   withdrawn_by: string | null;
   withdrawn_at: string | null;
   withdrawn_reason: string | null;
+  /** Whether Ferrero (the assistant) can search this item yet. null for withdrawn items. */
+  search?: EvidenceSearch | null;
+}
+
+/** "Indexed" / "Indexed (flagged)": searchable; "Indexing": being read now; "Pending": waiting (e.g. a scan for text
+ *  recognition); "Skipped" / "Not searchable": why not in `reason`; "Photo": a picture, nothing to search. */
+export interface EvidenceSearch {
+  status: "Indexed" | "Indexed (flagged)" | "Indexing" | "Pending" | "Skipped" | "Not searchable" | "Photo";
+  reason: string | null;
+  passages: number;
 }
 
 export interface EvidenceDetails {
@@ -581,6 +624,8 @@ export interface SyncDoc {
   skip_reason: string | null;
   passages: number;
   indexed_at: string;
+  /** "ferrero": uploaded to a case in the app; "local" or "sharepoint": from the document library */
+  source: string;
 }
 
 export interface DocumentSection {
@@ -613,6 +658,28 @@ export interface SyncStatus {
   documents: SyncDoc[];
   counts: Record<string, number>;
   visible: boolean;
+  /** the live index (uploads indexed at once, the library checked every few minutes); null when it is off */
+  live: LiveIndexState | null;
+}
+
+export interface LiveFeed {
+  name: "uploads" | "library";
+  source: string | null;
+  interval_minutes: number;
+  running: boolean;
+  last_run: string | null;
+  last_added: number;
+  last_waiting: number;
+  last_skipped: number;
+  last_removed: number;
+  last_error: string | null;
+  next_run: string | null;
+}
+
+export interface LiveIndexState {
+  uploads: LiveFeed;
+  library: LiveFeed;
+  background: boolean;
 }
 
 export interface Citation {

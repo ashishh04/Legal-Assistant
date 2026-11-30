@@ -21,7 +21,16 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 HEADER_SECTION = "Header"
-SUPPORTED_SUFFIXES = (".docx", ".pdf", ".txt", ".md")
+# What can be read and indexed: Word, PDF (scans through text recognition), text and Markdown, CSV, Excel, PowerPoint
+# and saved e-mails. Outlook .msg files and photos are kept as evidence but not indexed (see UNREADABLE).
+SUPPORTED_SUFFIXES = (".docx", ".pdf", ".txt", ".md", ".csv", ".xlsx", ".pptx", ".eml")
+UNREADABLE = {
+    ".msg": "Outlook .msg files can't be read: save the e-mail as .eml or PDF to make it searchable",
+    ".doc": "Old Word format (.doc): save it as .docx or PDF to make it searchable",
+    ".xls": "Old Excel format (.xls): save it as .xlsx to make it searchable",
+    ".ppt": "Old PowerPoint format (.ppt): save it as .pptx or PDF to make it searchable",
+}
+MAX_UNPACKED_BYTES = 64 * 1024 * 1024  # an Office file whose parts unpack to more than this is not read (zip bomb)
 MIN_TEXT_CHARS_PER_PAGE = 40  # below this a PDF is treated as scanned (image-only)
 # Reasons for scans, in the catalogue's vocabulary (fact_document.skip_reason) where it has one.
 AWAITING_OCR = "Scanned PDF – waiting for text recognition"
@@ -71,8 +80,16 @@ def extract(file_name: str, data: bytes, ocr: OcrReader | None = None) -> Extrac
     if suffix == ".pdf":
         return _pdf(data, file_name, ocr)
     if suffix in (".txt", ".md"):
-        return _text(data.decode("utf-8", errors="replace"))
-    raise ExtractionError(f"Unsupported file type ({suffix or 'no extension'})")
+        return _text(_decode(data))
+    if suffix == ".csv":
+        return _csv(_decode(data))
+    if suffix == ".xlsx":
+        return _xlsx(data)
+    if suffix == ".pptx":
+        return _pptx(data)
+    if suffix == ".eml":
+        return _eml(data)
+    raise ExtractionError(UNREADABLE.get(suffix) or f"Unsupported file type ({suffix or 'no extension'})")
 
 
 # ---------- DOCX ----------
@@ -280,7 +297,173 @@ def _text(text: str) -> Extracted:
     return Extracted(sections)
 
 
+# ---------- CSV ----------
+def _csv(text: str) -> Extracted:
+    """Each row a block, its cells joined; the first row (the column names) heads the section."""
+    import csv as _csv_module
+
+    try:
+        dialect = _csv_module.Sniffer().sniff(text[:4096], delimiters=",;\t|")
+    except _csv_module.Error:
+        dialect = _csv_module.excel
+    rows = [[_clean(c) for c in row] for row in _csv_module.reader(io.StringIO(text), dialect)]
+    rows = [r for r in rows if any(r)]
+    if not rows:
+        raise ExtractionError("No text found")
+    header, body = rows[0], rows[1:]
+    section = Section(" | ".join(c for c in header if c) or HEADER_SECTION)
+    section.blocks = [_row_text(header, r) for r in body] if body else [" | ".join(header)]
+    return Extracted([section])
+
+
+def _row_text(header: list[str], row: list[str]) -> str:
+    """'Column: value · Column: value' when the columns are named, else the values joined."""
+    if header and len(header) >= len(row) and all(header):
+        return " · ".join(f"{h}: {v}" for h, v in zip(header, row) if v)
+    return " | ".join(c for c in row if c)
+
+
+# ---------- Office Open XML (Excel, PowerPoint) ----------
+_NS = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+       "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+       "rel": "http://schemas.openxmlformats.org/package/2006/relationships",
+       "a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+
+
+def _open_package(data: bytes, kind: str):
+    import zipfile
+
+    try:
+        package = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise ExtractionError(f"Unreadable {kind} file") from None
+    if sum(i.file_size for i in package.infolist()) > MAX_UNPACKED_BYTES:
+        raise ExtractionError(f"{kind} file too large to read")
+    return package
+
+
+def _xml(package, name: str):
+    from lxml import etree
+
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=False)
+    try:
+        return etree.fromstring(package.read(name), parser)
+    except KeyError:
+        return None
+    except etree.XMLSyntaxError:
+        raise ExtractionError("Unreadable Office file (damaged XML)") from None
+
+
+def _xlsx(data: bytes) -> Extracted:
+    """One section per sheet (headed by its name), one block per row."""
+    package = _open_package(data, "Excel")
+    shared: list[str] = []
+    strings = _xml(package, "xl/sharedStrings.xml")
+    if strings is not None:
+        shared = ["".join(si.itertext()) for si in strings.findall("s:si", _NS)]
+    workbook = _xml(package, "xl/workbook.xml")
+    rels = _xml(package, "xl/_rels/workbook.xml.rels")
+    if workbook is None or rels is None:
+        raise ExtractionError("Unreadable Excel file")
+    targets = {r.get("Id"): r.get("Target") for r in rels.findall("rel:Relationship", _NS)}
+    sections = []
+    for sheet in workbook.findall("s:sheets/s:sheet", _NS):
+        target = targets.get(sheet.get(f"{{{_NS['r']}}}id"), "")
+        path = target.lstrip("/") if target.startswith("/") else f"xl/{target}"
+        root = _xml(package, path)
+        if root is None:
+            continue
+        rows = []
+        for row in root.iterfind("s:sheetData/s:row", _NS):
+            cells = []
+            for c in row.findall("s:c", _NS):
+                kind, v = c.get("t"), c.find("s:v", _NS)
+                if kind == "s" and v is not None and v.text and v.text.isdigit() and int(v.text) < len(shared):
+                    cells.append(_clean(shared[int(v.text)]))
+                elif kind == "inlineStr":
+                    cells.append(_clean("".join(c.find("s:is", _NS).itertext()) if c.find("s:is", _NS) is not None else ""))
+                elif v is not None and v.text:
+                    cells.append(_clean(v.text))
+            if any(cells):
+                rows.append(cells)
+        if rows:
+            header, body = rows[0], rows[1:]
+            section = Section(sheet.get("name") or "Sheet")
+            section.blocks = [" | ".join(c for c in header if c)] + [_row_text(header, r) for r in body]
+            sections.append(section)
+    if not sections:
+        raise ExtractionError("No text found")
+    return Extracted(sections)
+
+
+def _pptx(data: bytes) -> Extracted:
+    """One section per slide ("Slide 3: <its title>"), one block per paragraph."""
+    package = _open_package(data, "PowerPoint")
+    names = sorted((n for n in package.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
+                   key=lambda n: int(re.search(r"(\d+)\.xml$", n).group(1)))
+    sections = []
+    for number, name in enumerate(names, start=1):
+        root = _xml(package, name)
+        if root is None:
+            continue
+        paragraphs = [_clean("".join(t.text or "" for t in p.iterfind(".//a:t", _NS))) for p in root.iterfind(".//a:p", _NS)]
+        paragraphs = [p for p in paragraphs if p]
+        if paragraphs:
+            sections.append(Section(f"Slide {number}: {paragraphs[0]}"[:200], paragraphs[1:] or paragraphs[:1]))
+    if not sections:
+        raise ExtractionError("No text found")
+    return Extracted(sections, pages=len(names))
+
+
+# ---------- e-mail (.eml) ----------
+def _eml(data: bytes) -> Extracted:
+    """The headers that matter (from, to, date, subject), the message text, and the names of its attachments."""
+    from email import policy
+    from email.parser import BytesParser
+
+    try:
+        message = BytesParser(policy=policy.default).parsebytes(data)
+    except Exception as e:  # malformed beyond what the parser forgives
+        raise ExtractionError(f"Unreadable e-mail ({type(e).__name__})") from None
+    head = Section(_clean(str(message.get("subject") or "")) or HEADER_SECTION)
+    for field_name, label in (("from", "From"), ("to", "To"), ("cc", "Cc"), ("date", "Date")):
+        if message.get(field_name):
+            head.blocks.append(f"{label}: {_clean(str(message.get(field_name)))}")
+    body = message.get_body(preferencelist=("plain", "html"))
+    text = ""
+    if body is not None:
+        try:
+            text = body.get_content()
+        except Exception:
+            text = ""
+        if body.get_content_subtype() == "html" and text:
+            from lxml import html
+
+            try:
+                text = html.fromstring(text).text_content()
+            except Exception:
+                text = re.sub(r"<[^>]+>", " ", text)
+    sections = [head, Section("Message", _paragraphs(text))]
+    attachments = [a.get_filename() for a in message.iter_attachments() if a.get_filename()]
+    if attachments:
+        sections.append(Section("Attachments", [f"Attachment: {name}" for name in attachments]))
+    sections = [s for s in sections if s.blocks]
+    if not sections:
+        raise ExtractionError("No text found")
+    return Extracted(sections)
+
+
 # ---------- helpers ----------
+def _decode(data: bytes) -> str:
+    """UTF-8 (with or without a byte-order mark), else Windows-1256 for Arabic files saved by older tools."""
+    for encoding in ("utf-8-sig", "cp1256"):
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return data.decode("utf-8", errors="replace")
+
+
 def _clean(text: str) -> str:
     return re.sub(r"\s+", " ", text.replace(" ", " ")).strip()
 

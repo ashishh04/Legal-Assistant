@@ -1,6 +1,7 @@
 import type {
   AdminUser, AdminUsers, AuditChange, AuditTrail, CaseChanges, CaseDetail, CaseRow, ComparisonData, ComparisonInput, ConversationInfo,
-  DashboardsInfo, DocumentView, EvidenceDetails, EvidenceItem, FollowUp, FollowUpDecision, MarkInfo, Me, Meta, NewCase,
+  DashboardsInfo, DeletedItems, DeletedKind, DocumentView, EvidenceDetails, EvidenceItem, FollowUp, FollowUpDecision, LiveIndexState,
+  MarkInfo, Me, Meta, NewCase,
   NewFollowUp, NewUser, Notifications, Overview, PublicInfo, RegisterOptions, SimilarityResult, StreamEvent, SyncStatus, User,
   Worklist,
 } from "./types";
@@ -61,6 +62,11 @@ export const api = {
     send<AdminUser>("POST", `/api/admin/users/${enc(userId)}/password`, { password }),
   switchUser: async (userId: string) => (await send<{ user: Me }>("POST", "/api/admin/switch", { user_id: userId })).user,
   switchBack: async () => (await send<{ user: Me }>("POST", "/api/admin/switch/back", {})).user,
+  deleteUser: (userId: string, reason: string) =>
+    send<{ user_id: string; deleted: boolean }>("DELETE", `/api/admin/users/${enc(userId)}`, { reason }),
+  deletedItems: () => request<DeletedItems>("/api/admin/deleted"),
+  restore: (kind: DeletedKind | "user", refId: string) =>
+    send<{ restored: boolean }>("POST", `/api/admin/deleted/${enc(kind)}/${enc(refId)}/restore`, {}),
 
   // ---------- the app ----------
   meta: () => request<Meta>("/api/meta"),
@@ -69,6 +75,8 @@ export const api = {
   cases: () => request<CaseRow[]>("/api/cases"),
   case: (caseId: string) => request<CaseDetail>(`/api/cases/${enc(caseId)}`),
   sync: () => request<SyncStatus>("/api/sync"),
+  /** Check the document library (and the uploads) for new, changed or removed documents now. */
+  runSync: () => send<{ requested: boolean; live: LiveIndexState }>("POST", "/api/sync/run", {}),
   document: (docId: string) => request<DocumentView>(`/api/documents/${enc(docId)}`),
   pageImageUrl: (docId: string, page: number) => `/api/documents/${enc(docId)}/pages/${page}`,
   startConversation: (caseId?: string | null) => send<ConversationInfo>("POST", "/api/conversations", { case_id: caseId || null }),
@@ -80,6 +88,8 @@ export const api = {
   updateCase: (caseId: string, changes: CaseChanges, reason?: string, overrideReason?: string) =>
     send<{ changes: AuditChange[]; case: CaseDetail }>("PATCH", `/api/cases/${enc(caseId)}`,
       { changes, reason: reason || null, override_reason: overrideReason || null }),
+  deleteCase: (caseId: string, reason: string) =>
+    send<{ case_id: string; deleted: boolean }>("DELETE", `/api/cases/${enc(caseId)}`, { reason }),
   audit: (caseId: string) => request<AuditTrail>(`/api/cases/${enc(caseId)}/audit`),
   auditCsvUrl: (caseId: string) => `/api/cases/${enc(caseId)}/audit.csv`,
   evidence: (caseId: string) => request<EvidenceItem[]>(`/api/cases/${enc(caseId)}/evidence`),
@@ -89,6 +99,8 @@ export const api = {
     send<EvidenceItem>("PATCH", `/api/evidence/${enc(evidenceId)}`, { changes, reason: reason || null }),
   withdrawEvidence: (evidenceId: string, reason: string) =>
     send<EvidenceItem>("POST", `/api/evidence/${enc(evidenceId)}/withdraw`, { reason }),
+  deleteEvidence: (evidenceId: string, reason: string) =>
+    send<{ evidence_id: string; deleted: boolean }>("DELETE", `/api/evidence/${enc(evidenceId)}`, { reason }),
   verifyEvidence: (evidenceId: string) =>
     request<{ ok: boolean; sha256: string; checked_at: string }>(`/api/evidence/${enc(evidenceId)}/verify`),
   followUps: (caseId: string) => request<FollowUp[]>(`/api/cases/${enc(caseId)}/follow-ups`),
@@ -97,6 +109,8 @@ export const api = {
     send<FollowUp>("PATCH", `/api/follow-ups/${enc(followUpId)}`, { changes, reason: reason || null }),
   resolveFollowUp: (followUpId: string, data: FollowUpDecision) =>
     send<FollowUp>("POST", `/api/follow-ups/${enc(followUpId)}/resolve`, data),
+  deleteFollowUp: (followUpId: string, reason: string) =>
+    send<{ follow_up_id: string; deleted: boolean }>("DELETE", `/api/follow-ups/${enc(followUpId)}`, { reason }),
   worklist: () => request<Worklist>("/api/follow-ups"),
   registerOptions: () => request<RegisterOptions>("/api/register/options"),
   registerCase: (data: NewCase) => send<{ case_id: string; case: CaseDetail }>("POST", "/api/cases", data),
@@ -109,8 +123,13 @@ export const api = {
   comparison: (caseId: string) => request<ComparisonData>(`/api/cases/${enc(caseId)}/comparison`),
   recordComparison: (caseId: string, data: ComparisonInput) =>
     send<ComparisonData>("POST", `/api/cases/${enc(caseId)}/comparison`, data),
+  deleteComparison: (comparisonId: string, reason: string) =>
+    send<ComparisonData>("DELETE", `/api/comparisons/${enc(comparisonId)}`, { reason }),
   notifications: () => request<Notifications>("/api/notifications"),
   markRead: (ids?: number[]) => send<{ marked: number }>("POST", "/api/notifications/read", { ids: ids ?? null }),
+  /** Clear notifications from the list: the ones given, or (none given) every one already read. */
+  dismissNotifications: (ids?: number[]) =>
+    send<{ dismissed: number }>("POST", "/api/notifications/dismiss", { ids: ids ?? null }),
 };
 
 /** Upload one evidence file as the request body, reporting progress (0–1). */

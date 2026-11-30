@@ -2,7 +2,9 @@
 
 Users register new cases, update cases (status, next steps, owner, and the commercial-sensitivity assessment), add
 evidence and supporting documents (photos of infringing products, letters, correspondence, invoices, screenshots, counsel
-documents), set follow-ups with deadlines, and record visual trademark comparisons. Every change is checked against the user's role and written together with its audit entry
+documents), set follow-ups with deadlines, and record visual trademark comparisons; each of these can be deleted.
+Deleting hides the record everywhere and is recorded with the reason, but nothing is erased: the administrator can
+restore it. Every change is checked against the user's role and written together with its audit entry
 (who, when, what changed from what to what, and why) in one transaction. After each change the case model's overlay is
 refreshed, so the case pages, the KPIs and the assistant all see it at once.
 
@@ -32,7 +34,7 @@ from . import similarity as sim
 from .errors import RecordError
 from .mailer import Mailer, compose
 from .reminders import follow_up_reminders, fmt_day, tracker_reminders
-from .store import RecordStore, format_id, parse_id, utc_now
+from .store import ID_PREFIX, RecordStore, format_id, parse_id, utc_now
 
 log = logging.getLogger(__name__)
 
@@ -78,6 +80,17 @@ COMPARISON_FIELDS = {"infringing_sign": "Sign on the product", "evidence_id": "P
                      "goods": "Goods", "overall": "Likelihood of confusion", "notes": "Notes"}
 AUDIT_COLUMNS = (("entry_id", "TEXT"), ("case_id", "TEXT"), ("changed_at", "TEXT"), ("changed_by", "TEXT"),
                  ("role", "TEXT"), ("action", "TEXT"), ("summary", "TEXT"), ("reason", "TEXT"), ("ref_type", "TEXT"))
+# What users can delete. Deleting hides the record everywhere (see the deletions table) and is recorded with the
+# reason; nothing is erased, and the administrator can restore it.
+DELETED_KINDS = {"case": "Case", "evidence": "Evidence", "follow_up": "Follow-up", "comparison": "Trademark comparison"}
+CASE_DELETERS = ("Legal-Ops", "Leadership")  # besides the case owner and the administrator
+
+
+def _kept(kind: str, seq_column: str = "seq") -> str:
+    """SQL condition: the row with this seq has not been deleted (kind and prefix are constants, never user input)."""
+    prefix, width = ID_PREFIX[kind]
+    return (f"NOT EXISTS (SELECT 1 FROM deletions d WHERE d.kind = '{kind}' "
+            f"AND d.ref_id = printf('{prefix}-%0{width}d', {seq_column}))")
 
 
 def _table(name: str, columns: tuple[tuple[str, str], ...], rows: list[dict[str, Any]]) -> Table:
@@ -129,6 +142,8 @@ class CaseRecords:
         self._emails = _emails(settings.csv_dir / "dim_user.csv")
         self._refresh_lock = threading.Lock()
         self._reminder_lock = threading.Lock()
+        self._deleted: dict[str, frozenset[str]] = {k: frozenset() for k in DELETED_KINDS}
+        self.listeners: list[Callable[[], None]] = []  # told after every change (the live document index listens)
         self.choices = reg.Choices.from_model(model)  # from the pack, before anything is laid over it
         self.refresh()
 
@@ -152,6 +167,15 @@ class CaseRecords:
     def _need_documents(principal: Principal) -> None:
         if not principal.sees_documents:
             raise RecordError("Evidence and documents are not available for your role.", 403, "no_documents")
+
+    @staticmethod
+    def _need_admin(principal: Principal) -> None:
+        if not principal.is_admin:
+            raise RecordError("This is for the platform administrator.", 403, "not_admin")
+
+    def _gone(self, kind: str, ref_id: str) -> bool:
+        """Whether the record was deleted (as of the last refresh, which follows every change)."""
+        return ref_id in self._deleted.get(kind, frozenset())
 
     def can_own(self, user_id: str, case: dict[str, Any]) -> bool:
         """Owners of a case or follow-up: users who can change cases and can see this one."""
@@ -187,13 +211,43 @@ class CaseRecords:
                 comparisons = [self._comparison_row(r) for r in conn.execute("SELECT * FROM mark_comparisons ORDER BY seq")]
                 new_cases = [json.loads(r["data"]) for r in conn.execute("SELECT data FROM registered_cases ORDER BY seq")]
                 new_infringers = [json.loads(r["data"]) for r in conn.execute("SELECT data FROM registered_infringers ORDER BY seq")]
+                deleted: dict[str, set[str]] = {k: set() for k in DELETED_KINDS}
+                for r in conn.execute("SELECT kind, ref_id FROM deletions"):
+                    deleted.setdefault(r["kind"], set()).add(r["ref_id"])
                 conn.execute("COMMIT")
+            # deleted records leave the model: the pages, the KPIs and the assistant no longer see them
+            follow_ups = [f for f in follow_ups if f["follow_up_id"] not in deleted["follow_up"]]
+            evidence = [e for e in evidence if e["evidence_id"] not in deleted["evidence"]]
+            comparisons = [m for m in comparisons if m["comparison_id"] not in deleted["comparison"]]
+            self._deleted = {k: frozenset(v) for k, v in deleted.items()}
             self.model.apply_overlay(dict(fields), {
                 "case_follow_up": _table("case_follow_up", FOLLOW_UP_COLUMNS, follow_ups),
                 "case_evidence": _table("case_evidence", EVIDENCE_COLUMNS, evidence),
                 "case_audit": _table("case_audit", AUDIT_COLUMNS, audit),
                 "case_mark_comparison": _table("case_mark_comparison", COMPARISON_COLUMNS, comparisons),
-            }, new_cases=new_cases, new_infringers=new_infringers)
+            }, new_cases=new_cases, new_infringers=new_infringers, hidden_cases=self._deleted["case"])
+        for listener in list(self.listeners):
+            try:
+                listener()
+            except Exception:  # a listener's problem never undoes or blocks a change
+                log.exception("A records listener failed")
+
+    # ---------- uploaded documents, for the document index ----------
+    def indexable_evidence(self) -> list[dict[str, Any]]:
+        """Evidence on file (not withdrawn or deleted), with its case's country: uploaded documents are indexed so the
+        assistant can search and quote them, with their case's access rights, like the library's documents."""
+        with self.store.read() as conn:
+            rows = conn.execute(f"SELECT * FROM evidence WHERE status = 'Active' AND {_kept('evidence')} ORDER BY seq").fetchall()
+        out = []
+        for r in rows:
+            case = self.model.case(r["case_id"])
+            out.append({"evidence_id": format_id("evidence", r["seq"]), "case_id": r["case_id"],
+                        "country": case["country"] if case else None, "file_name": r["file_name"], "title": r["title"],
+                        "category": r["category"], "sha256": r["sha256"], "uploaded_at": r["uploaded_at"]})
+        return out
+
+    def evidence_bytes(self, sha256: str) -> bytes:
+        return self.blobs.path(sha256).read_bytes()
 
     def _comparison_row(self, r: sqlite3.Row) -> dict[str, Any]:
         return {"comparison_id": format_id("comparison", r["seq"]), "case_id": r["case_id"], "mark_id": r["mark_id"],
@@ -293,7 +347,8 @@ class CaseRecords:
         seq = parse_id("evidence", evidence_id)
         with self.store.read() as conn:
             row = conn.execute("SELECT * FROM evidence WHERE seq = ?", (seq,)).fetchone()
-        if row is None or self.model.visible_case(principal, row["case_id"]) is None:
+        if (row is None or self._gone("evidence", format_id("evidence", seq))
+                or self.model.visible_case(principal, row["case_id"]) is None):
             raise RecordError(f"Evidence {evidence_id.upper()} is not available to this user.", 404)
         return row, self.model.visible_case(principal, row["case_id"])
 
@@ -301,7 +356,8 @@ class CaseRecords:
         self._need_documents(principal)
         case = self._visible(principal, case_id)
         with self.store.read() as conn:
-            rows = conn.execute("SELECT * FROM evidence WHERE case_id = ? ORDER BY seq DESC", (case["case_id"],)).fetchall()
+            rows = conn.execute(f"SELECT * FROM evidence WHERE case_id = ? AND {_kept('evidence')} ORDER BY seq DESC",
+                                (case["case_id"],)).fetchall()
         return [self._evidence_out(r) for r in rows]
 
     def check_can_add_evidence(self, principal: Principal, case_id: str) -> dict[str, Any]:
@@ -320,8 +376,8 @@ class CaseRecords:
         stored = self.blobs.ingest(stream, name, self.settings.evidence_max_mb)
         cid = case["case_id"]
         with self.store.transaction() as conn:
-            dup = conn.execute("SELECT seq FROM evidence WHERE case_id = ? AND sha256 = ? AND status = 'Active'",
-                               (cid, stored.sha256)).fetchone()
+            dup = conn.execute(f"SELECT seq FROM evidence WHERE case_id = ? AND sha256 = ? AND status = 'Active' "
+                               f"AND {_kept('evidence')}", (cid, stored.sha256)).fetchone()
             if dup:
                 raise RecordError(f"This file is already on file for {cid} as {format_id('evidence', dup['seq'])}.",
                                   409, "duplicate")
@@ -416,15 +472,15 @@ class CaseRecords:
         with self.store.read() as conn:
             row = conn.execute("SELECT * FROM follow_ups WHERE seq = ?", (seq,)).fetchone()
         case = self.model.visible_case(principal, row["case_id"]) if row else None
-        if row is None or case is None:
+        if row is None or case is None or self._gone("follow_up", format_id("follow_up", seq)):
             raise RecordError(f"Follow-up {follow_up_id.upper()} is not available to this user.", 404)
         return row, case
 
     def list_follow_ups(self, principal: Principal, case_id: str) -> list[dict[str, Any]]:
         case = self._visible(principal, case_id)
         with self.store.read() as conn:
-            rows = conn.execute("SELECT * FROM follow_ups WHERE case_id = ? ORDER BY status <> 'Open', due_date, seq",
-                                (case["case_id"],)).fetchall()
+            rows = conn.execute(f"SELECT * FROM follow_ups WHERE case_id = ? AND {_kept('follow_up')} "
+                                "ORDER BY status <> 'Open', due_date, seq", (case["case_id"],)).fetchall()
         return [self._follow_up_out(r) for r in rows]
 
     def get_follow_up(self, principal: Principal, follow_up_id: str) -> dict[str, Any]:
@@ -608,7 +664,7 @@ class CaseRecords:
         cases = {c["case_id"]: c for c in self.model.visible_cases(principal)}
         items: list[dict[str, Any]] = []
         with self.store.read() as conn:
-            rows = conn.execute("SELECT * FROM follow_ups ORDER BY due_date, seq").fetchall()
+            rows = conn.execute(f"SELECT * FROM follow_ups WHERE {_kept('follow_up')} ORDER BY due_date, seq").fetchall()
         resolved = []
         for r in rows:
             case = cases.get(r["case_id"])
@@ -643,7 +699,8 @@ class CaseRecords:
     # ---------- notifications ----------
     def notifications(self, principal: Principal, limit: int = 30) -> dict[str, Any]:
         with self.store.read() as conn:
-            rows = conn.execute("SELECT * FROM notifications WHERE user_id = ? ORDER BY seq DESC", (principal.user_id,)).fetchall()
+            rows = conn.execute("SELECT * FROM notifications WHERE user_id = ? AND seq NOT IN "
+                                "(SELECT seq FROM dismissed_notifications) ORDER BY seq DESC", (principal.user_id,)).fetchall()
         mine = [r for r in rows if self.model.visible_case(principal, r["case_id"]) is not None]
         today = self.today()
         items = [{"id": r["seq"], "case_id": r["case_id"], "kind": r["kind"], "stage": r["stage"], "title": r["title"],
@@ -662,14 +719,37 @@ class CaseRecords:
                 params += [int(i) for i in ids]
             return conn.execute(sql, params).rowcount
 
+    def dismiss(self, principal: Principal, ids: list[int] | None = None) -> int:
+        """Clear notifications from the user's list: the ones given, or (no ids) every one already read. A cleared
+        notification stays on file as read, so its reminder is not sent or e-mailed again."""
+        with self.store.transaction() as conn:
+            sql = ("SELECT seq FROM notifications WHERE user_id = ? AND seq NOT IN (SELECT seq FROM dismissed_notifications)")
+            params: list[Any] = [principal.user_id]
+            if ids is None:
+                sql += " AND read_at IS NOT NULL"
+            else:
+                if not ids:
+                    return 0
+                sql += f" AND seq IN ({', '.join('?' * len(ids))})"
+                params += [int(i) for i in ids]
+            seqs = [r["seq"] for r in conn.execute(sql, params)]
+            if not seqs:
+                return 0
+            now = utc_now()
+            conn.executemany("INSERT OR IGNORE INTO dismissed_notifications (seq, dismissed_at) VALUES (?, ?)",
+                             [(s, now) for s in seqs])
+            conn.execute(f"UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE seq IN ({', '.join('?' * len(seqs))})",
+                         [now, *seqs])
+        return len(seqs)
+
     def run_reminders(self, today: date | None = None) -> int:
         """Create the notifications due today (each at most once); returns how many were created."""
         today = today or self.today()
         with self._reminder_lock:
             cases = {c["case_id"]: c for c in self.model.cases()}
-            with self.store.read() as conn:
+            with self.store.read() as conn:  # deleted follow-ups, and those of deleted cases (not in `cases`), stay quiet
                 follow_ups = [{**dict(r), "id": format_id("follow_up", r["seq"])}
-                              for r in conn.execute("SELECT * FROM follow_ups WHERE status = 'Open'")]
+                              for r in conn.execute(f"SELECT * FROM follow_ups WHERE status = 'Open' AND {_kept('follow_up')}")]
             due = (follow_up_reminders(follow_ups, cases, today, self.settings.escalate_days, self._escalate_to)
                    + tracker_reminders(cases.values(), today, self.settings.reminder_lead_days,
                                        self.settings.escalate_days, self._escalate_to))
@@ -736,6 +816,8 @@ class CaseRecords:
         with self.store.transaction() as conn:  # holds the write lock: two registrations can't take the same number
             taken = {c["case_id"] for c in self.model.cases()}
             taken |= {r["case_id"] for r in conn.execute("SELECT case_id FROM registered_cases")}
+            # a deleted case keeps its number: it can be restored, so the number is never given out again
+            taken |= {r["ref_id"] for r in conn.execute("SELECT ref_id FROM deletions WHERE kind = 'case'")}
             case_id = reg.next_case_id(taken, draft.fields["opened_date"])
             infringer = draft.infringer
             if draft.new_infringer is not None:
@@ -784,13 +866,13 @@ class CaseRecords:
         case = self._visible(principal, case_id)
         mark = self.model.mark(case["mark_id"])
         with self.store.read() as conn:
-            rows = conn.execute("SELECT * FROM mark_comparisons WHERE case_id = ? ORDER BY seq DESC",
-                                (case["case_id"],)).fetchall()
+            rows = conn.execute(f"SELECT * FROM mark_comparisons WHERE case_id = ? AND {_kept('comparison')} "
+                                "ORDER BY seq DESC", (case["case_id"],)).fetchall()
             photos = None
             if principal.sees_documents:
                 photos = [self._evidence_out(e) for e in conn.execute(
-                    "SELECT * FROM evidence WHERE case_id = ? AND status = 'Active' AND content_type LIKE 'image/%' "
-                    "ORDER BY seq DESC", (case["case_id"],))]
+                    f"SELECT * FROM evidence WHERE case_id = ? AND status = 'Active' AND content_type LIKE 'image/%' "
+                    f"AND {_kept('evidence')} ORDER BY seq DESC", (case["case_id"],))]
         current = next((r for r in rows if r["status"] == "Current"), None)
         return {"case_id": case["case_id"], "mark": self.mark_info(mark, specimen(mark["mark_id"])) if mark else None,
                 "current": self._comparison_out(current) if current else None,
@@ -822,14 +904,15 @@ class CaseRecords:
             with self.store.read() as conn:
                 photo = conn.execute("SELECT * FROM evidence WHERE seq = ?", (seq,)).fetchone()
             if (photo is None or photo["case_id"] != case["case_id"] or photo["status"] != "Active"
+                    or self._gone("evidence", format_id("evidence", seq))
                     or not str(photo["content_type"]).startswith("image/")):
                 raise RecordError("Choose a photo that is on file for this case.")
             new["evidence_id"] = format_id("evidence", seq)
         found = sim.compare(mark["mark_name"], mark["mark_name_ar"], new["infringing_sign"])
         cid, now = case["case_id"], utc_now()
         with self.store.transaction() as conn:
-            prev = conn.execute("SELECT * FROM mark_comparisons WHERE case_id = ? AND status = 'Current' "
-                                "ORDER BY seq DESC LIMIT 1", (cid,)).fetchone()
+            prev = conn.execute(f"SELECT * FROM mark_comparisons WHERE case_id = ? AND status = 'Current' "
+                                f"AND {_kept('comparison')} ORDER BY seq DESC LIMIT 1", (cid,)).fetchone()
             diffs = [{"field": f, "label": label, "old": prev[f] if prev else None, "new": new[f]}
                      for f, label in COMPARISON_FIELDS.items() if (prev[f] if prev else None) != new[f]]
             if prev is not None and not diffs:
@@ -848,6 +931,153 @@ class CaseRecords:
                         f"confusion {new['overall'].lower()}", diffs, None, "comparison", ref)
         self.refresh()
         return self.comparison(principal, cid, specimen)
+
+    # ---------- deleting (the record is hidden, never erased) and restoring ----------
+    def can_delete_case(self, principal: Principal, case: dict[str, Any]) -> bool:
+        """The case owner, Legal Operations, Leadership and the administrator may delete a case."""
+        return principal.can_edit and (principal.is_admin or principal.entra_group in CASE_DELETERS
+                                       or case.get("lead_counsel_id") == principal.user_id)
+
+    @staticmethod
+    def _record_deletion(conn: sqlite3.Connection, principal: Principal, kind: str, ref_id: str, case_id: str,
+                         title: str, reason: str) -> None:
+        conn.execute("INSERT INTO deletions (kind, ref_id, case_id, title, deleted_by, deleted_at, reason) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?)", (kind, ref_id, case_id, title, principal.user_id, utc_now(), reason))
+
+    def delete_case(self, principal: Principal, case_id: str, reason: str | None) -> dict[str, Any]:
+        """Delete a case: it leaves every list, figure, reminder and the assistant, with its evidence, follow-ups and
+        documents. Nothing is erased (the case keeps its number and its audit trail); the administrator can restore it."""
+        self._need_edit(principal)
+        case = self._visible(principal, case_id)
+        if not self.can_delete_case(principal, case):
+            raise RecordError("Only the case owner, Legal Operations, Leadership or the administrator can delete a case.",
+                              403, "cannot_delete")
+        reason = _text(reason, "The reason for deleting it", 2000, required=True, multiline=True)
+        cid, now = case["case_id"], utc_now()
+        with self.store.transaction() as conn:
+            self._record_deletion(conn, principal, "case", cid, cid, case["title"], reason)
+            conn.execute("UPDATE notifications SET read_at = ? WHERE case_id = ? AND read_at IS NULL", (now, cid))
+            self._audit(conn, principal, cid, "case.deleted", f"Case deleted: {case['title']}",
+                        [{"field": "deleted", "label": "Deleted", "old": False, "new": True}], reason)
+        self.refresh()
+        return {"case_id": cid, "deleted": True}
+
+    def delete_evidence(self, principal: Principal, evidence_id: str, reason: str | None) -> dict[str, Any]:
+        """Delete an item of evidence (a wrong file, a duplicate). The file and its record are kept and can be restored."""
+        self._need_edit(principal)
+        row, case = self._evidence(principal, evidence_id)
+        reason = _text(reason, "The reason for deleting it", 2000, required=True, multiline=True)
+        eid, cid = format_id("evidence", row["seq"]), case["case_id"]
+        with self.store.transaction() as conn:
+            used = conn.execute(f"SELECT seq FROM mark_comparisons WHERE evidence_id = ? AND status = 'Current' "
+                                f"AND {_kept('comparison')}", (eid,)).fetchone()
+            if used:
+                raise RecordError(f"This photo is the one compared in trademark comparison "
+                                  f"{format_id('comparison', used['seq'])}. Update or delete that comparison first.",
+                                  409, "in_use")
+            self._record_deletion(conn, principal, "evidence", eid, cid, row["title"], reason)
+            self._audit(conn, principal, cid, "evidence.deleted", f"Deleted evidence {eid}: {row['title']}",
+                        [{"field": "deleted", "label": "Deleted", "old": False, "new": True}], reason, "evidence", eid)
+        self.refresh()
+        return {"evidence_id": eid, "deleted": True}
+
+    def delete_follow_up(self, principal: Principal, follow_up_id: str, reason: str | None) -> dict[str, Any]:
+        """Delete a follow-up (set by mistake, or no longer relevant); its reminders stop. It can be restored."""
+        self._need_edit(principal)
+        row, case = self._follow_up(principal, follow_up_id)
+        reason = _text(reason, "The reason for deleting it", 2000, required=True, multiline=True)
+        fid, cid, now = format_id("follow_up", row["seq"]), case["case_id"], utc_now()
+        with self.store.transaction() as conn:
+            self._record_deletion(conn, principal, "follow_up", fid, cid, row["title"], reason)
+            conn.execute("UPDATE notifications SET read_at = ? WHERE ref_id = ? AND read_at IS NULL", (now, fid))
+            self._audit(conn, principal, cid, "follow_up.deleted", f"Deleted follow-up {fid}: {row['title']}",
+                        [{"field": "deleted", "label": "Deleted", "old": False, "new": True}], reason, "follow_up", fid)
+        self.refresh()
+        return {"follow_up_id": fid, "deleted": True}
+
+    def delete_comparison(self, principal: Principal, comparison_id: str, reason: str | None,
+                          specimen: Callable[[str], bool] = lambda _: False) -> dict[str, Any]:
+        """Delete a trademark assessment. If it was the current one, the one before it becomes current again."""
+        self._need_edit(principal)
+        seq = parse_id("comparison", comparison_id)
+        ref = format_id("comparison", seq)
+        with self.store.read() as conn:
+            row = conn.execute("SELECT * FROM mark_comparisons WHERE seq = ?", (seq,)).fetchone()
+        case = self.model.visible_case(principal, row["case_id"]) if row else None
+        if row is None or case is None or self._gone("comparison", ref):
+            raise RecordError(f"Trademark comparison {ref} is not available to this user.", 404)
+        reason = _text(reason, "The reason for deleting it", 2000, required=True, multiline=True)
+        cid = case["case_id"]
+        with self.store.transaction() as conn:
+            self._record_deletion(conn, principal, "comparison", ref, cid, f"Comparison with “{row['infringing_sign']}”", reason)
+            summary = f"Deleted trademark comparison {ref}: “{row['infringing_sign']}”"
+            if row["status"] == "Current":
+                conn.execute("UPDATE mark_comparisons SET status = 'Superseded' WHERE seq = ?", (seq,))
+                back = conn.execute(f"SELECT seq FROM mark_comparisons WHERE case_id = ? AND seq <> ? "
+                                    f"AND {_kept('comparison')} ORDER BY seq DESC LIMIT 1", (cid, seq)).fetchone()
+                if back:
+                    conn.execute("UPDATE mark_comparisons SET status = 'Current' WHERE seq = ?", (back["seq"],))
+                    summary += f"; {format_id('comparison', back['seq'])} is the current assessment again"
+            self._audit(conn, principal, cid, "comparison.deleted", summary,
+                        [{"field": "deleted", "label": "Deleted", "old": False, "new": True}], reason, "comparison", ref)
+        self.refresh()
+        return self.comparison(principal, cid, specimen)
+
+    def deleted_items(self, principal: Principal) -> list[dict[str, Any]]:
+        """Every deleted record, newest first, for the administrator to review or restore."""
+        self._need_admin(principal)
+        with self.store.read() as conn:
+            rows = conn.execute("SELECT * FROM deletions ORDER BY deleted_at DESC, kind, ref_id").fetchall()
+        hidden = self._deleted["case"]
+        return [{"kind": r["kind"], "kind_label": DELETED_KINDS.get(r["kind"], r["kind"]), "ref_id": r["ref_id"],
+                 "case_id": r["case_id"], "title": r["title"], "deleted_by": self._name(r["deleted_by"]),
+                 "deleted_at": r["deleted_at"], "reason": r["reason"],
+                 "case_deleted": r["kind"] != "case" and r["case_id"] in hidden} for r in rows]
+
+    def restore(self, principal: Principal, kind: str, ref_id: str) -> dict[str, Any]:
+        """Bring a deleted record back, as it was (administrator). The restoring goes in the case's audit trail."""
+        self._need_admin(principal)
+        if kind not in DELETED_KINDS:
+            raise RecordError("There is nothing of that kind to restore.", 404)
+        ref_id = (ref_id or "").strip().upper()
+        label = DELETED_KINDS[kind]
+        with self.store.transaction() as conn:
+            row = conn.execute("SELECT * FROM deletions WHERE kind = ? AND ref_id = ?", (kind, ref_id)).fetchone()
+            if row is None:
+                raise RecordError(f"{label} {ref_id} is not among the deleted items.", 404)
+            cid = row["case_id"]
+            if kind == "evidence":  # the same file may have been added to the case again since
+                again = conn.execute(f"SELECT seq FROM evidence WHERE case_id = ? AND status = 'Active' AND {_kept('evidence')} "
+                                     "AND sha256 = (SELECT sha256 FROM evidence WHERE seq = ?)",
+                                     (cid, parse_id("evidence", ref_id))).fetchone()
+                if again:
+                    raise RecordError(f"The same file is on file for {cid} again, as "
+                                      f"{format_id('evidence', again['seq'])}.", 409, "duplicate")
+            conn.execute("DELETE FROM deletions WHERE kind = ? AND ref_id = ?", (kind, ref_id))
+            if kind == "comparison":  # with no current assessment left, the latest one is current again
+                current = conn.execute(f"SELECT 1 FROM mark_comparisons WHERE case_id = ? AND status = 'Current' "
+                                       f"AND {_kept('comparison')}", (cid,)).fetchone()
+                if current is None:
+                    latest = conn.execute(f"SELECT seq FROM mark_comparisons WHERE case_id = ? AND {_kept('comparison')} "
+                                          "ORDER BY seq DESC LIMIT 1", (cid,)).fetchone()
+                    if latest:
+                        conn.execute("UPDATE mark_comparisons SET status = 'Current' WHERE seq = ?", (latest["seq"],))
+            summary = f"Case restored: {row['title']}" if kind == "case" else f"Restored {label.lower()} {ref_id}: {row['title']}"
+            self._audit(conn, principal, cid, f"{kind}.restored", summary,
+                        [{"field": "deleted", "label": "Deleted", "old": True, "new": False}], None,
+                        None if kind == "case" else kind, None if kind == "case" else ref_id)
+        self.refresh()
+        self.run_reminders()  # a restored case's or follow-up's deadlines count again
+        return {"kind": kind, "ref_id": ref_id, "case_id": cid, "restored": True}
+
+    def open_assignments(self, user_id: str) -> dict[str, int]:
+        """What someone still owns: open cases and open follow-ups, to hand over before their account is deleted."""
+        cases = sum(1 for c in self.model.cases() if c["status"] == "Open" and c["lead_counsel_id"] == user_id)
+        with self.store.read() as conn:
+            rows = conn.execute(f"SELECT case_id FROM follow_ups WHERE owner_id = ? AND status = 'Open' "
+                                f"AND {_kept('follow_up')}", (user_id,)).fetchall()
+        hidden = self._deleted["case"]
+        return {"cases": cases, "follow_ups": sum(1 for r in rows if r["case_id"] not in hidden)}
 
     # ---------- audit trail ----------
     def _audit_rows(self, principal: Principal, case_id: str) -> list[sqlite3.Row]:
@@ -880,10 +1110,10 @@ class CaseRecords:
 
     def counts(self, principal: Principal, case_id: str) -> dict[str, int | None]:
         with self.store.read() as conn:
-            evidence = conn.execute("SELECT COUNT(*) FROM evidence WHERE case_id = ? AND status = 'Active'",
-                                    (case_id,)).fetchone()[0]
-            follow_ups = conn.execute("SELECT COUNT(*) FROM follow_ups WHERE case_id = ? AND status = 'Open'",
-                                      (case_id,)).fetchone()[0]
+            evidence = conn.execute(f"SELECT COUNT(*) FROM evidence WHERE case_id = ? AND status = 'Active' "
+                                    f"AND {_kept('evidence')}", (case_id,)).fetchone()[0]
+            follow_ups = conn.execute(f"SELECT COUNT(*) FROM follow_ups WHERE case_id = ? AND status = 'Open' "
+                                      f"AND {_kept('follow_up')}", (case_id,)).fetchone()[0]
             audit = conn.execute("SELECT COUNT(*) FROM audit_log WHERE case_id = ?"
                                  + ("" if principal.sees_documents else " AND COALESCE(ref_type, '') <> 'evidence'"),
                                  (case_id,)).fetchone()[0]
