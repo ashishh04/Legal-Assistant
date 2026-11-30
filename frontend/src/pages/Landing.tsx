@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, ArrowUpRight, Check, History, Languages, Moon, Quote, ShieldCheck, Sun } from "lucide-react";
-import heroPraline from "../assets/photos/hero-praline.jpg";
-import pralinesTray from "../assets/photos/pralines-tray.jpg";
+import justiceScales from "../assets/photos/justice-scales.jpg";
+import ladyJustice from "../assets/photos/lady-justice.jpg";
 import stepAssign from "../assets/photos/step-assign.jpg";
 import stepClose from "../assets/photos/step-close.jpg";
 import stepFollowUp from "../assets/photos/step-follow-up.jpg";
@@ -97,8 +97,8 @@ export default function Landing() {
           </div>
           <figure className="relative z-10 min-w-0 animate-fade-in">
             <div className="relative h-[340px] overflow-hidden bg-brand shadow-overlay sm:h-[440px] lg:h-[560px]">
-              <img src={heroPraline} alt="A Grand Ferrero Rocher among warm lights" fetchPriority="high"
-                className="size-full object-cover" style={{ objectPosition: "38% 50%" }} />
+              <img src={ladyJustice} alt="Lady Justice holding her golden scales beneath a gilded ceiling" fetchPriority="high"
+                className="size-full object-cover" style={{ objectPosition: "90% 50%" }} />
             </div>
             <div aria-hidden className="foil-strip h-[5px]" />
           </figure>
@@ -120,8 +120,8 @@ export default function Landing() {
       <section className="mx-auto w-full max-w-[1240px] shrink-0 px-6 pt-8 sm:px-10 lg:pt-14" aria-labelledby="brand-protection">
         <div className="quilted grid grid-cols-1 items-center gap-y-10 px-5 py-10 sm:px-10 lg:ms-[7%] lg:grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] lg:gap-x-14 lg:px-0 lg:py-16">
           <figure className="relative mx-auto w-full max-w-[400px] lg:-ms-[16%] lg:max-w-none">
-            <img src={pralinesTray} alt="A tray of Ferrero Rocher pralines" loading="lazy"
-              className="aspect-[4/5] w-full object-cover shadow-overlay" style={{ objectPosition: "50% 40%" }} />
+            <img src={justiceScales} alt="The golden scales of justice" loading="lazy"
+              className="aspect-[4/5] w-full object-cover shadow-overlay" style={{ objectPosition: "50% 50%" }} />
             <div aria-hidden className="foil-strip h-[5px]" />
           </figure>
           <div className="gold-frame min-w-0 px-7 py-10 sm:px-12 sm:py-12 lg:me-12">

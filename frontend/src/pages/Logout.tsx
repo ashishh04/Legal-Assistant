@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Check } from "lucide-react";
-import praline from "../assets/photos/hero-praline.jpg";
+import ladyJustice from "../assets/photos/lady-justice.jpg";
 import { Brand } from "../components/Brand";
 import { buttonCls } from "../components/ui";
 import { useSession } from "../session";
@@ -24,7 +24,7 @@ export default function Logout() {
   return (
     <div className="grid h-full place-items-center overflow-y-auto bg-page px-5 py-10">
       <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 h-[42%] overflow-hidden bg-brand">
-        <img src={praline} alt="" className="size-full object-cover" style={{ objectPosition: "38% 50%" }} />
+        <img src={ladyJustice} alt="" className="size-full object-cover" style={{ objectPosition: "50% 15%" }} />
         <div className="photo-scrim absolute inset-0" />
       </div>
       <div aria-hidden className="foil-strip pointer-events-none fixed inset-x-0 top-[42%] h-[3px]" />

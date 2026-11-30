@@ -5,7 +5,7 @@ import { ArrowRight, CalendarClock, ChevronRight, CircleCheck, CircleCheckBig, C
 import { api } from "../api";
 import { RegisterCaseDialog } from "../components/case/RegisterCaseDialog";
 import { DateBlock, DuePill } from "../components/case/FollowUpsPanel";
-import hazelnuts from "../assets/photos/hazelnuts.jpg";
+import ladyJustice from "../assets/photos/lady-justice.jpg";
 import { Button, Card, HeroBanner, type Icon } from "../components/ui";
 import { fmtDate, greeting } from "../lib/format";
 import { useApi } from "../lib/hooks";
@@ -39,7 +39,7 @@ export default function Overview() {
 
   return (
     <>
-      <HeroBanner image={hazelnuts} imagePosition="50% 52%"
+      <HeroBanner image={ladyJustice} imagePosition="50% 34%"
         eyebrow={fmtDate(meta?.demo_today, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
         title={<>{greeting()}, <span className="gold-text">{user.full_name.split(" ")[0]}</span></>}
         subtitle="What needs doing today."
