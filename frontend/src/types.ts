@@ -97,28 +97,86 @@ export interface Meta {
   org_name: string;
   index: { documents: number; indexed: number; passages: number };
   examples: string[];
-  dashboards: { title: string; url: string }[];
-  embedded_dashboards?: boolean;
   case_options: CaseOptions;
   email_notifications: boolean;
 }
 
-/** A dashboard Ferrero embeds through the dashboard server's SDK, with a guest token per persona. */
-export interface EmbeddedDashboardInfo {
-  code: string | null;
-  title: string;
-  full_title: string;
-  uuid: string;
-  url: string;
-  allowed_domains: string[];
+// ---------- dashboards: computed by Ferrero from the live case data (D1-D4, and DS-1 per case) ----------
+export type BoardId = "D1" | "D2" | "D3" | "D4";
+export type KpiKind = "int" | "aed" | "pct" | "days" | "hours" | "ratio" | "decimal";
+export interface Kpi { key: string; label: string; value: number | null; kind: KpiKind; note: string | null }
+export interface LabelValue { label: string; value: number }
+/** Stacked and grouped charts and matrices: one row per label, one value per series. */
+export interface Stack { series: string[]; rows: { label: string; values: Record<string, number> }[] }
+export interface BoardFilters { country: string | null; mark: string | null; case_type: string | null; year: number | null }
+export interface BoardOptions { country: string[]; mark: { id: string; name: string }[]; case_type: string[]; year: number[] }
+interface BoardBase {
+  board: BoardId; title: string; question: string;
+  /** The date the figures are counted to, and when they were computed (UTC). */
+  as_of: string; generated_at: string;
+  filters: BoardFilters; options: BoardOptions; kpis: Kpi[];
 }
-
-export interface DashboardsInfo {
-  mode: "embedded" | "links" | "none";
-  superset_url?: string;
-  frame_ancestors?: string[] | null;
-  dashboards: EmbeddedDashboardInfo[] | { title: string; url: string }[];
-  error?: string;
+export interface DueRow {
+  case_id: string; title: string; country: string; mark_name: string; court_name: string | null; lead_counsel: string | null;
+  stage: string; next_hearing_date: string | null; next_action: string | null; next_action_due: string | null; overdue: boolean;
+}
+export interface ExceptionRow {
+  case_id: string; title: string; country: string; lead_counsel: string | null; days_open: number | null;
+  next_action_due: string | null; risk_rating: string | null; claim_amount_aed: number | null; reasons: string[];
+}
+export interface LeagueRow {
+  infringer_id: string; name: string; name_ar: string | null; type: string | null; country: string | null;
+  cases: number; open: number; won: number; settled: number; takedowns: number; lost: number; recovered: number;
+}
+export interface D1Board extends BoardBase {
+  board: "D1";
+  charts: { by_stage: LabelValue[]; by_country: LabelValue[]; ageing: Stack; new_by_month: Stack; upcoming: DueRow[];
+    by_counsel: LabelValue[]; by_mark: LabelValue[] };
+}
+export interface D2Board extends BoardBase {
+  board: "D2";
+  charts: {
+    money_by_year: { label: string; claimed: number; awarded_settled: number; recovered: number }[];
+    outcome_by_country: Stack; spend_by_firm: Stack;
+    win_rate: (LabelValue & { wins: number; decided: number })[];
+    open_over_time: (LabelValue & { partial: boolean })[];
+    exceptions: ExceptionRow[];
+    top_infringers: (LabelValue & { recovered: number })[];
+  };
+}
+export interface D3Board extends BoardBase {
+  board: "D3";
+  charts: { reports_by_month: Stack; by_reporter: LabelValue[]; triage_funnel: LabelValue[]; forms: Stack; apps_by_store: Stack;
+    days_to_takedown: LabelValue[]; reports_by_country_mark: Stack };
+}
+export interface D4Board extends BoardBase {
+  board: "D4";
+  charts: {
+    league: LeagueRow[]; type_vs_outcome: Stack; outcome_by_route: Stack;
+    resolution_by_country: (LabelValue & { closed: number })[];
+    by_country: (LabelValue & { wins: number; decided: number; win_rate: number | null })[];
+    marks: (LabelValue & { claimed: number })[];
+  };
+}
+export type Board = D1Board | D2Board | D3Board | D4Board;
+export interface CaseBoard {
+  board: "case"; title: string; as_of: string; generated_at: string;
+  case: {
+    case_id: string; title: string; mark_name: string; infringer_name: string; infringer_type: string | null;
+    court_name: string | null; country: string; case_type: string; status: string; stage: string; outcome: string | null;
+    priority: string | null; risk_rating: string | null; lead_counsel: string | null; external_firm: string | null;
+    opened_date: string; closed_date: string | null; next_hearing_date: string | null; next_action: string | null;
+    next_action_due: string | null;
+  };
+  kpis: Kpi[];
+  charts: {
+    money: LabelValue[]; spend_by_category: LabelValue[]; spend_over_time: LabelValue[];
+    invoices: { invoice_id: string; invoice_date: string; firm: string; category: string; amount_aed: number; status: string }[];
+    timeline: { event_date: string; event_type: string; external_fees_aed: number | null }[];
+    follow_ups: { follow_up_id: string; kind: string; title: string; owner_name: string; due_date: string; status: string;
+      decision: string | null }[];
+    documents: { total: number; searchable: number; by_status: LabelValue[] } | null;
+  };
 }
 
 export interface Kpis {

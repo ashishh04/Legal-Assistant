@@ -3,9 +3,10 @@
 The AI part of the Ferrero case-intelligence demo (spec and data in `docs/Ferrero_Demo_Pack`):
 
 - **Document sync** (`python -m ferrero.sync`) takes case documents from a folder or from SharePoint, ties each one to its case, and indexes it for search under that case's access group.
-- **Ferrero assistant** (`python -m ferrero.web`) answers questions in English or Arabic. It draws on the case documents (with citations) and on the case tracker, which holds the same data as the Power BI dashboards. It only ever sees what the signed-in user may see.
+- **Ferrero assistant** (`python -m ferrero.web`) answers questions in English or Arabic. It draws on the case documents (with citations) and on the case tracker, which also feeds the dashboards. It only ever sees what the signed-in user may see.
 - **Evaluation** (`python -m ferrero.eval`) scores the assistant on the pack's golden set, plus a few access-control probes.
 - **Case records** (in the web app; `python -m ferrero.records` for checks) let the team register, assign, follow up and close cases and keep the case file: visual trademark comparisons, photos of infringing products and other evidence, follow-ups with deadlines and automatic reminders, the business-consultation check before enforcement, and an audit trail of every change. See "Case records" below.
+- **Dashboards** (in the web app) show the four dashboards of the pack's specification and a dashboard per case, computed by Ferrero from the live case data in the app's own look, with no dashboard server. See "Dashboards" below.
 
 All data is fictional. "Dolce Group International S.A." stands in for the customer's legal entity.
 
@@ -54,11 +55,7 @@ sudo docker compose up -d --build      # serves http://<server>/; `sudo docker c
 
 To update, repeat these steps. If documents or the frontend changed, first run `python -m ferrero.sync` or `npm run build` here.
 
-- **Port and dashboards:**
-  - The app is published on port 80; `FERRERO_HTTP_PORT` changes it.
-  - Superset embeds dashboards only in pages whose address is on its `frame-ancestors` list. That list includes http://3.75.206.231, but only on port 80.
-  - Keep the app on plain HTTP while Superset is on HTTP, because an HTTPS page can't frame an HTTP one.
-  - The server must be able to reach `FERRERO_SUPERSET_URL` to get guest tokens.
+- **Port:** the app is published on port 80; `FERRERO_HTTP_PORT` changes it. The dashboards are drawn by the app itself, so no other server has to be reachable for them.
 - **Sign-in:** set `FERRERO_PASSWORD` (the platform administrator, admin@ferrero.com, who then adds users and gives them passwords) in the server's `.env` too, or nobody can sign in. The app runs on plain HTTP there, so the session cookie can't be marked Secure and passwords cross the network unencrypted: put HTTPS in front (a reverse proxy with a certificate) before real users sign in, and keep limiting the port to known addresses in the security group until then. With HTTPS, the cookie becomes Secure by itself (`FERRERO_COOKIE_SECURE=auto`).
 - **Users' records** (case changes, evidence files, follow-ups, the audit trail) live in the `ferrero-records` Docker volume, mounted at `/app/data/records`, so rebuilding the image keeps them. Back the volume up, for example `sudo docker run --rm -v ferrero_ferrero-records:/r -v "$PWD":/b alpine tar czf /b/records-backup.tgz -C /r .` (the volume's full name starts with the compose project's name; `sudo docker volume ls` lists it).
 
@@ -172,7 +169,7 @@ A run saves every page as it finishes, so it can be stopped (Ctrl+C, closing its
   - Midnight is the server's own unless `FERRERO_TIMEZONE` names a time zone (for example `Asia/Dubai`); a server in another region otherwise changes date at its own midnight.
   - `FERRERO_DEMO_TODAY=2026-11-05` fixes the date instead, at the data pack's `DEMO_TODAY`. Use it for a demonstration against the sample data as delivered: without it, the sample deadlines keep ageing (15 next actions are overdue on 19 November 2026, against 4 on the 5th).
   - The evaluation always runs as of 5 November 2026, the day its reference answers were written for, whatever the calendar says.
-  - The Superset dashboards are built as of 5 November 2026 in Superset itself, so their date-based tiles (open, overdue, next 30 days) differ from the app's once the date moves on.
+  - The dashboards count to the same date, so their date-based figures (overdue, the last and next 30 days) move on with it.
 - **Amazon Bedrock:** install the extra with `pip install -e ".[bedrock]"`, then set `AWS_REGION`, AWS credentials (keys, `AWS_PROFILE` or `AWS_BEARER_TOKEN_BEDROCK`) and `BEDROCK_MODEL_ID` (e.g. `anthropic.claude-sonnet-5`). With no `ANTHROPIC_API_KEY` set, Bedrock is selected automatically. Requests go through the SDK's Bedrock Mantle client (the Messages API on Bedrock). Verified on 11 Nov 2026 with Claude Sonnet 5 in us-east-1.
 - **Microsoft Foundry:** set `FERRERO_LLM_PROVIDER=foundry` plus `ANTHROPIC_FOUNDRY_RESOURCE` and `ANTHROPIC_FOUNDRY_API_KEY` to run on Claude in Azure.
 - **Differences between providers:**
@@ -204,9 +201,9 @@ The page opens with that case in focus, so questions that name no case are about
 | Assistant | Full-page chat in English or Arabic, with cited sources and the steps Ferrero took |
 | Documents | The document sync: searchable files, scans read by text recognition (with confidence) or waiting for it, password-protected files, with reasons |
 | Document viewer | A document's indexed text by section; for scans, each page image beside its recognised text and per-page confidence |
-| Dashboards | The Superset dashboards (D1–D4, DS-1) embedded with guest tokens, one tab each; see "Superset dashboards" below. Without a Superset account: plain frames from `FERRERO_SUPERSET_DASHBOARDS`, or the planned D1–D4 set |
+| Dashboards | D1–D4 of the pack's specification (case overview, leadership, intake and triage, infringers and outcomes), one tab each, and the case dashboard (DS-1) from "Case dashboard" on a case page: drawn by Ferrero from the live case data, refreshed every 30 seconds; see "Dashboards" below |
 
-The signed-in user's role applies everywhere: KPIs, charts, cases, documents, evidence, reminders and Ferrero's answers. The account menu at the bottom of the sidebar shows what the user can see, and offers "Change password", "Switch account" and "Sign out". The bell in the top bar holds the user's reminders. A light and a dark theme are available. Deep links of the form `/?case=TM-2024-428` (from Power BI or Superset) open the case with Ferrero beside it.
+The signed-in user's role applies everywhere: KPIs, charts, cases, documents, evidence, reminders and Ferrero's answers. The account menu at the bottom of the sidebar shows what the user can see, and offers "Change password", "Switch account" and "Sign out". The bell in the top bar holds the user's reminders. A light and a dark theme are available. Deep links of the form `/?case=TM-2024-428` (the dashboards' "Ask" buttons, or a link from another tool) open the case with Ferrero beside it.
 
 ```powershell
 cd frontend
@@ -234,20 +231,18 @@ Charts follow the dataviz rules:
 - every multi-series chart has a legend;
 - every chart has a table view and hover or focus tooltips.
 
-### Superset dashboards
+### Dashboards
 
-The Dashboards page embeds the Superset dashboards whose title contains "Ferrero" (`Ferrero · D1 Legal Case Overview` … `Ferrero · DS-1 Case Detail`) with Superset's embedded SDK. The browser never signs in to Superset: for each dashboard it asks `POST /api/dashboards/guest-token`, and the backend (`ferrero.web.superset`) signs in with the account in `.env` and asks Superset for a guest token limited to that dashboard. The token carries row rules built from the signed-in user's role, the same rules as everywhere else in Ferrero:
-- datasets with a `country` column: only the countries the user may see (listed positively, so an unknown country stays hidden);
-- datasets with only a `case_id`: only the user's cases;
-- document datasets: no rows for roles without documents (Procurement).
+The Dashboards page draws the four dashboards of the pack's `Dashboard_Specs` (D1 Legal case overview, D2 Leadership
+command view, D3 Infringement intake and triage, D4 Infringer and enforcement outcomes) and the case dashboard (DS-1:
+"Case dashboard" on a case page, `/dashboards?d=case&case=TM-2024-428`). No dashboard server is involved:
+`GET /api/analytics/{D1|D2|D3|D4}` and `GET /api/analytics/case/{case_id}` (`ferrero.analytics`) compute every figure
+when they are asked.
 
-Signing in as someone else re-embeds the dashboard with a new token. "Case dashboard" on a case page opens DS-1 limited to that case (`/dashboards?d=DS-1&case=TM-2024-428`).
-
-Set up:
-1. In `.env`: `FERRERO_SUPERSET_URL`, `FERRERO_SUPERSET_USERNAME`, `FERRERO_SUPERSET_PASSWORD`. The account needs "can grant guest token on SecurityRestApi" (Admin has it). Ferrero turns on "Embed dashboard" for any matching dashboard that lacks it (`FERRERO_SUPERSET_AUTO_EMBED=false` to stop that).
-2. Superset needs the `EMBEDDED_SUPERSET` feature flag (on at http://13.206.33.195:8088, version 6.1), and its `GUEST_ROLE_NAME` role needs read access to the Ferrero datasets, or the charts show a permission error.
-3. Check the connection: `.venv\Scripts\python -m ferrero.web.superset` signs in, lists the dashboards (turning embedding on where needed), checks framing for `http://localhost:<FERRERO_PORT>` and issues one guest token, printing OK or FAILED with the reason for each step. A restricted user never gets a token for a dashboard whose datasets Superset won't list, because its row rules couldn't be built.
-4. Superset only lets the sites in its `frame-ancestors` list embed it. That server allows `http://localhost:8090`, so `.env` sets `FERRERO_PORT=8090` and `start.cmd` opens http://localhost:8090. To use another address, add it to `TALISMAN_CONFIG["content_security_policy"]["frame-ancestors"]` in `superset_config.py`. When the address isn't allowed, the page says which addresses are.
+- **Live data.** The figures come from the signed-in user's own snapshot of the case model, the same data as the case pages and the assistant: the pack's tracker with every change made in Ferrero (cases registered, reassigned, moved on, closed or deleted), counted to today's date. While the page is open it asks again every 30 seconds, when the window comes back into focus, and straight after a change made in the same browser. The header says when the figures last arrived ("Live · updated 14:02:31") and has a Refresh button.
+- **Access.** Each user sees only their own rows: KSA counsel's dashboards count KSA cases and KSA intake only, and Procurement's case dashboard has no documents. The filters (country, mark, case type, year) narrow further and stay in the address, so a filtered view can be shared.
+- **Measures.** The KPIs follow the pack's `DAX_Measures`: open cases, new cases and hearings in 30 days, overdue actions, claimed, awarded and recovered amounts, recovery and win rates, legal spend, triage SLA, conversion to case, takedown success and so on, with Ferrero's date in place of TODAY().
+- **Look.** The charts are drawn in the app's own theme. Eight series colours in a fixed order (gold, teal, terracotta, slate, rose, violet, olive, plum) are checked for colour-blind separation in light and dark; ordered values (priority, age) and the heat maps use one gold ramp; a category keeps its colour whatever the filters. Every chart has a table view and hover or keyboard tooltips.
 
 **Note for this machine:** its Windows Application Control policy blocks the native Rolldown (Vite 8) and Rollup bundler binaries. The build therefore uses Vite 7 with Rollup's official WebAssembly build, set by the `overrides` entry in `package.json`. esbuild, Tailwind and LightningCSS run natively. On an unrestricted machine the override can be dropped.
 
@@ -266,7 +261,7 @@ The pack's CSVs stay the read-only baseline. What users change or add is stored 
 | **Notifications** | Under the bell in the top bar: each user's reminders, checked when the app starts, every 15 minutes (`FERRERO_REMINDER_MINUTES`) and after every change. Each reminder is sent once, and only to people who can open the case; a decided follow-up or a closed case clears its reminders. E-mail copies are optional: set `FERRERO_SMTP_HOST` (see `.env.example`). |
 | **Commercial sensitivity** | On the case's Overview: business priority (High / Medium / Low), whether the business must be consulted before enforcement (Yes / No), the commercial relationship with the infringer (customer, distributor or reseller, commercial partner, supplier), the consultation's status (not started, in progress, cleared to proceed, hold enforcement), the business contact and notes. While consultation is required and not cleared, the case shows a banner, and moving it into an enforcement stage (notice sent, filed, hearing, judgment, appeal) is refused unless the user gives a reason to go ahead, which is recorded as *enforcement without business clearance*. The Cases list filters on these fields. |
 | **Audit trail** | On the *Audit trail* tab: every change to a case (its fields, evidence, follow-ups and decisions) with who made it, their role, when (UTC), each field before and after, and the reason. Entries can't be changed or deleted (SQLite triggers refuse it), and each entry's SHA-256 covers the one before it, so an edited, removed or reordered entry fails the tamper check shown on the tab. "Download CSV" exports one row per changed field. |
-| **Deleting and restoring** | Every record users create can be deleted: a case (the *Delete* button on the case page, confirmed by typing the case number), an item of evidence (in its viewer), a follow-up (on its row), a trademark assessment (the one before it becomes current again), the commercial assessment (*Clear*), a notification (the × under the bell, or *Clear read*) and an account (on the Users page). A deletion needs a reason. It hides the record everywhere — lists, figures, reminders, the assistant's data and its document search (a deleted case takes its evidence, follow-ups and documents with it) — and goes in the audit trail; nothing is erased (rows in `deletions`, `deleted_users` and `dismissed_notifications`), evidence files stay in the store, and a deleted case keeps its number. The administrator's **Deleted items** page (`/admin/deleted`) lists everything deleted with who, when and why, and *Restore* brings it back as it was (also in the audit trail). Dashboards in Superset read their own copy of the data and are not affected. |
+| **Deleting and restoring** | Every record users create can be deleted: a case (the *Delete* button on the case page, confirmed by typing the case number), an item of evidence (in its viewer), a follow-up (on its row), a trademark assessment (the one before it becomes current again), the commercial assessment (*Clear*), a notification (the × under the bell, or *Clear read*) and an account (on the Users page). A deletion needs a reason. It hides the record everywhere — lists, figures, reminders, the assistant's data and its document search (a deleted case takes its evidence, follow-ups and documents with it) — and goes in the audit trail; nothing is erased (rows in `deletions`, `deleted_users` and `dismissed_notifications`), evidence files stay in the store, and a deleted case keeps its number. The administrator's **Deleted items** page (`/admin/deleted`) lists everything deleted with who, when and why, and *Restore* brings it back as it was (also in the audit trail). The dashboards leave it out too. |
 
 **Create, read, update, delete:**
 
@@ -343,9 +338,6 @@ See `.env.example`. Real environment variables take precedence over `.env`.
 | `FERRERO_SP_*` | – | SharePoint sync (tenant, client id/secret, hostname, site, library) |
 | `FERRERO_DOCUMENTS_DIR` | `documents_full` (once built), else `documents_150`, else `documents` | folder the local sync and OCR read (its `<folder>_meta/manifest.csv` is used automatically) |
 | `FERRERO_LIVE_INDEX` / `FERRERO_SYNC_MINUTES` | `true` / `5` | index documents added in the app at once and check the library for new files every N minutes (0: only on request) |
-| `FERRERO_SUPERSET_URL`, `_USERNAME`, `_PASSWORD` | – | Superset server and the account that grants guest tokens (embedded dashboards) |
-| `FERRERO_SUPERSET_TITLE`, `_AUTO_EMBED`, `_ALLOWED_DOMAINS`, `_AUTH_PROVIDER` | `Ferrero`, `true`, any, `db` | which dashboards, whether Ferrero turns embedding on, embed domains, login provider |
-| `FERRERO_SUPERSET_DASHBOARDS` | – | fallback without an account: `Title\|URL;Title\|URL` shown in plain frames |
 | `FERRERO_PORT` | `8000` | web app port (`start.cmd` opens http://localhost:&lt;port&gt;) |
 | `FERRERO_DEMO_PASSWORD` | – | starting password for every account without its own; without it, only people with their own password can sign in |
 | `FERRERO_SESSION_HOURS` / `FERRERO_SESSION_REMEMBER_DAYS` | `12` / `14` | a session ends after this long without activity (with "keep me signed in": days) |
@@ -366,8 +358,7 @@ See `.env.example`. Real environment variables take precedence over `.env`.
 
 - **Text recognition on a CPU is slow** (minutes per page; much slower when the machine is short of memory). For production, serve Unlimited-OCR-2 on a GPU (`FERRERO_OCR_URL`), where a page takes seconds. Confidence is the model's own token probability: calibrate the two thresholds on a sample of real scans.
 - **Case records:**
-  - The Superset dashboards read their own copy of the pack's data, so they don't show changes made in Ferrero (registered cases, closed cases, business priority, follow-ups). Ferrero's own pages and KPIs do; a registered case has no "Case dashboard" button.
-  - The text of uploaded evidence isn't indexed for Ferrero's document search yet: Ferrero sees the evidence list, not the files' contents.
+  - Uploaded evidence is indexed for Ferrero's document search as soon as it is added (see "Live document indexing"); photos are kept but not searched.
   - Photos are shown from the original files (no thumbnails), which is fine for tens of photos per case.
 - **Search** is SQLite full-text with a light Arabic stemmer. For production, use Azure AI Search with the same fields, an Arabic analyzer, vectors and a security filter on `access_group`.
 - Conversations are kept in memory: a restart forgets them, and the page starts a new one.

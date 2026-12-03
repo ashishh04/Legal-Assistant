@@ -35,8 +35,8 @@ from ..security import Principal
 from ..sync.extract import SUPPORTED_SUFFIXES, UNREADABLE
 from ..sync.index import DocumentIndex
 from ..sync.live import LiveIndexer
+from .. import analytics
 from . import views
-from .superset import SupersetClient, SupersetError, SupersetSettings
 
 STATIC = Path(__file__).parent / "static"   # the original single-file page's assets (the page itself is retired)
 DIST = Path(__file__).parent / "dist"       # the React frontend, built by `npm run build` in frontend/
@@ -78,11 +78,6 @@ class NewConversation(BaseModel):
 
 class NewMessage(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
-
-
-class GuestTokenRequest(BaseModel):
-    dashboard: str = Field(pattern=r"^[0-9a-fA-F-]{32,36}$")  # the dashboard's embed id
-    case_id: str | None = Field(default=None, pattern=CASE_ID)
 
 
 class CaseChange(BaseModel):
@@ -204,14 +199,11 @@ Me = Annotated[Principal, Depends(current_principal)]
 
 
 def create_app(settings: Settings | None = None, assistant: Assistant | None = None,
-               superset: SupersetClient | None = None, records: CaseRecords | None = None,
-               auth: Auth | None = None) -> FastAPI:
+               records: CaseRecords | None = None, auth: Auth | None = None) -> FastAPI:
     settings = settings or get_settings()
     if assistant is None:
         model = CaseModel(settings.csv_dir, settings.today, catalogue=settings.catalogue_path)  # the date as it moves on
         assistant = Assistant(settings, model, DocumentIndex(settings.index_path, readonly=True))
-    if superset is None and (superset_settings := SupersetSettings.from_env()) is not None:
-        superset = SupersetClient(superset_settings)
     if records is None:  # case changes, evidence, follow-ups, notifications and the audit trail, over the same model
         records = CaseRecords(settings, assistant.model, mailer=Mailer.from_env())
     auth = auth or Auth(settings, assistant.model)
@@ -266,9 +258,6 @@ def create_app(settings: Settings | None = None, assistant: Assistant | None = N
             return JSONResponse({"detail": "This request didn't come from the Ferrero app.", "code": "csrf"},
                                 status_code=403)
         return await call_next(request)
-
-    # every country in the case data, for the dashboards' row rules (listed positively, so unknown ones stay hidden)
-    countries = sorted({r["country"] for t in assistant.model.tables.values() for r in t.dicts() if r.get("country")})
 
     def secure_cookie(request: Request) -> bool:
         if settings.cookie_secure != "auto":
@@ -361,43 +350,34 @@ def create_app(settings: Settings | None = None, assistant: Assistant | None = N
                 # "demo_today": the date the app works to (the real date, unless FERRERO_DEMO_TODAY fixes one)
                 "demo_today": assistant.model.today.isoformat(), "today_fixed": settings.demo_today is not None,
                 "org_name": settings.org_name,
-                "index": assistant.index.stats(), "examples": EXAMPLES, "dashboards": views.superset_dashboards(),
-                "embedded_dashboards": superset is not None, "case_options": case_options(settings),
+                "index": assistant.index.stats(), "examples": EXAMPLES, "case_options": case_options(settings),
                 "email_notifications": records.mailer is not None}
 
     @app.get("/api/users")
     def users(_: Me) -> list[dict[str, Any]]:
         return assistant.model.users()
 
-    @app.get("/api/dashboards")
-    def dashboards(_: Me) -> dict[str, Any]:
-        """The Superset dashboards this app can embed (or plain links from FERRERO_SUPERSET_DASHBOARDS)."""
-        if superset is None:
-            links = views.superset_dashboards()
-            return {"mode": "links" if links else "none", "dashboards": links}
-        try:
-            found = superset.dashboards()
-        except SupersetError as e:
-            log.warning("Dashboards unavailable: %s", e)
-            return {"mode": "embedded", "superset_url": superset.settings.url, "dashboards": [], "error": e.public}
-        return {"mode": "embedded", "superset_url": superset.settings.url, "frame_ancestors": superset.frame_ancestors(),
-                "dashboards": [d.public() for d in found if d.uuid]}
-
-    @app.post("/api/dashboards/guest-token")
-    def dashboard_token(body: GuestTokenRequest, p: Me) -> dict[str, str]:
-        """A short-lived token for one embedded dashboard, limited to the rows the signed-in user may see."""
-        if superset is None:
-            raise HTTPException(404, "Dashboards are not connected")
-        case_id = body.case_id.upper() if body.case_id else None
-        if case_id and assistant.model.visible_case(p, case_id) is None:
+    # ---------- dashboards: computed here from the live case data, no dashboard server ----------
+    @app.get("/api/analytics/case/{case_id}")
+    def case_dashboard(case_id: str, p: Me) -> dict[str, Any]:
+        """The case dashboard (DS-1): one case's money, legal spend, timeline, follow-ups and documents."""
+        found = analytics.case_board(assistant.model, p, case_id.upper(), statuses=assistant.index.statuses)
+        if found is None:
             raise HTTPException(404, f"Case {case_id} is not available to this user")
-        visible = [r["case_id"] for r in assistant.model.tables["fact_case"].dicts() if p.sees_group(r["access_group"])]
+        return found
+
+    @app.get("/api/analytics/{name}")
+    def dashboard(name: str, p: Me, country: str | None = None, mark: str | None = None,
+                  case_type: str | None = None, year: str | None = None) -> dict[str, Any]:
+        """One dashboard (D1-D4) as the signed-in user may see it: their cases, with every change made in the app,
+        counted to today. The page asks again every 30 seconds and after each change, so the figures stay current."""
+        if name.upper() not in analytics.BOARDS:
+            raise HTTPException(404, f"There is no dashboard {name}")
         try:
-            token = superset.guest_token(p, body.dashboard, countries, visible, case_id)
-        except SupersetError as e:
-            log.warning("Dashboard token for %s failed: %s", p.user_id, e)
-            raise HTTPException(e.status, e.public) from None
-        return {"token": token}
+            filters = analytics.Filters.of(country, mark, case_type, year)
+        except analytics.FilterError as e:
+            raise HTTPException(400, str(e)) from None
+        return analytics.board(assistant.model, p, name.upper(), filters)
 
     # ---------- cases ----------
     @app.get("/api/overview")

@@ -2,9 +2,8 @@
 #
 #     docker compose up -d --build        # then open http://<server>/
 #
-# Credentials (Bedrock/AWS keys, the Superset account) come from .env next to this file, at run time only.
-# Superset embeds its dashboards only in pages whose address is in its frame-ancestors list. http://3.75.206.231
-# (port 80) is on that list, so keep the published port at 80 there. FERRERO_HTTP_PORT (shell or .env) changes it.
+# Credentials (Bedrock/AWS keys) come from .env next to this file, at run time only.
+# The app is published on port 80; FERRERO_HTTP_PORT (shell or .env) changes it. The dashboards are part of the app.
 #
 # Everyone signs in: set FERRERO_PASSWORD in .env (the administrator, admin@ferrero.com, who then adds users and
 # gives them passwords), or nobody can. On plain HTTP the

@@ -1,6 +1,7 @@
 import type {
-  AdminUser, AdminUsers, AuditChange, AuditTrail, CaseChanges, CaseDetail, CaseRow, ComparisonData, ComparisonInput, ConversationInfo,
-  DashboardsInfo, DeletedItems, DeletedKind, DocumentView, EvidenceDetails, EvidenceItem, FollowUp, FollowUpDecision, LiveIndexState,
+  AdminUser, AdminUsers, AuditChange, AuditTrail, Board, BoardId, CaseBoard, CaseChanges, CaseDetail, CaseRow, ComparisonData,
+  ComparisonInput, ConversationInfo, DeletedItems, DeletedKind, DocumentView, EvidenceDetails, EvidenceItem, FollowUp,
+  FollowUpDecision, LiveIndexState,
   MarkInfo, Me, Meta, NewCase,
   NewFollowUp, NewUser, Notifications, Overview, PublicInfo, RegisterOptions, SimilarityResult, StreamEvent, SyncStatus, User,
   Worklist,
@@ -80,9 +81,10 @@ export const api = {
   document: (docId: string) => request<DocumentView>(`/api/documents/${enc(docId)}`),
   pageImageUrl: (docId: string, page: number) => `/api/documents/${enc(docId)}/pages/${page}`,
   startConversation: (caseId?: string | null) => send<ConversationInfo>("POST", "/api/conversations", { case_id: caseId || null }),
-  dashboards: () => request<DashboardsInfo>("/api/dashboards"),
-  guestToken: async (dashboard: string, caseId?: string | null) =>
-    (await send<{ token: string }>("POST", "/api/dashboards/guest-token", { dashboard, case_id: caseId || null })).token,
+  /** One dashboard (D1-D4), computed by the server from the live case data the user may see. */
+  dashboard: (board: BoardId, filters: Partial<Record<"country" | "mark" | "case_type" | "year", string>>) =>
+    request<Board>(`/api/analytics/${board}`, undefined, filters),
+  caseDashboard: (caseId: string) => request<CaseBoard>(`/api/analytics/case/${enc(caseId)}`),
 
   // ---------- case records: changes, evidence, follow-ups, notifications, audit trail ----------
   updateCase: (caseId: string, changes: CaseChanges, reason?: string, overrideReason?: string) =>

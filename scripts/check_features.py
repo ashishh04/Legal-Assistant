@@ -9,7 +9,7 @@
 - It signs in as the platform administrator (with a temporary password made for this run) and works through each
   request with the same calls the web pages make.
 - Nothing is sent to the AI model service: the assistant's answers (R2-R4, R6, R7) are checked by hand in the browser.
-- The dashboard server is asked for its dashboards; if it can't be reached from this machine, that line says so.
+- The dashboards are drawn by Ferrero itself, from the same live data: no dashboard server is needed.
 Exit code 0 when nothing failed.
 """
 from __future__ import annotations
@@ -334,15 +334,17 @@ def run(c, anon, other, settings, admin_pw, today) -> None:
     check(G, "R9 Scanned documents searchable", scans)
 
     def dashboards():
-        try:
-            d = c.get("/api/dashboards").json()
-        except Exception as e:  # noqa: BLE001
-            raise Warn(f"dashboard server not reachable from this machine ({type(e).__name__})") from None
-        if d.get("mode") == "none":
-            raise Warn("dashboards are not configured in .env")
-        if d.get("error") or not d.get("dashboards"):
-            raise Warn(f"dashboard server not reachable from this machine: {d.get('error') or 'no dashboards'}")
-        return f"{len(d['dashboards'])} dashboards: " + ", ".join((x.get('code') or x.get('title') or '?') for x in d['dashboards'][:6])
+        boards = {name: ok(c.get(f"/api/analytics/{name}")).json() for name in ("D1", "D2", "D3", "D4")}
+        assert all(b["kpis"] and b["charts"] for b in boards.values()), "a dashboard came back empty"
+        new30 = {k["key"]: k["value"] for k in boards["D1"]["kpis"]}["new30"]
+        assert new30 >= 1, "the case registered in this check is not counted (not live)"
+        ok(c.get(f"/api/analytics/case/{state['case']}"))
+
+        def omar():
+            countries = {r["label"] for r in ok(c.get("/api/analytics/D1")).json()["charts"]["by_country"]}
+            assert countries <= {"KSA"}, countries
+        as_user("U-05", omar)
+        return "D1-D4 and the case dashboard drawn by Ferrero (no dashboard server); the new case counted at once; KSA counsel: KSA only"
     check(G, "R1 Consolidated case dashboards", dashboards)
 
     check(G, "R2-R4, R6, R7 Assistant (EN/AR, cited, only from files, exact IDs, comparisons)",

@@ -5,7 +5,6 @@ what the assistant can see, and the definitions match the dashboards' measures (
 """
 from __future__ import annotations
 
-import os
 import sqlite3
 from typing import Any
 
@@ -134,13 +133,3 @@ def documents(index: DocumentIndex, principal: Principal, hidden_cases: frozense
     for r in rows:
         counts[r["index_status"]] = counts.get(r["index_status"], 0) + 1
     return {"documents": [{k: r[k] for k in keep} for r in rows], "counts": counts, "visible": True}
-
-
-def superset_dashboards() -> list[dict[str, str]]:
-    """FERRERO_SUPERSET_DASHBOARDS="Title|https://…;Title|https://…" -> embeddable dashboards for the Dashboards page."""
-    out = []
-    for item in os.environ.get("FERRERO_SUPERSET_DASHBOARDS", "").split(";"):
-        title, sep, url = item.partition("|")
-        if sep and url.strip().startswith(("http://", "https://")):
-            out.append({"title": title.strip(), "url": url.strip()})
-    return out

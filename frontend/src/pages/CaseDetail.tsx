@@ -89,11 +89,9 @@ export default function CaseDetail() {
           <div className="order-last mt-5 flex flex-wrap gap-2 lg:order-none lg:mt-0">
             {c.permissions.edit && <Button icon={Pencil} onClick={() => setEditing("case")}>Update case</Button>}
             {c.permissions.delete && <Button variant="danger-ghost" icon={Trash2} onClick={() => setEditing("delete")}>Delete</Button>}
-            {meta?.embedded_dashboards && !c.registered_in_app && (
-              <Button icon={ChartPie} onClick={() => navigate(`/dashboards?d=DS-1&case=${encodeURIComponent(c.case_id)}`)}>
-                Case dashboard
-              </Button>
-            )}
+            <Button icon={ChartPie} onClick={() => navigate(`/dashboards?d=case&case=${encodeURIComponent(c.case_id)}`)}>
+              Case dashboard
+            </Button>
             <Button variant="primary" icon={Sparkles} onClick={() => ask()}>Ask Ferrero about this case</Button>
           </div>
           <h1 className="font-display mt-3 text-balance text-[32px] font-semibold leading-[1.08] text-heading sm:text-[40px] lg:col-span-2">{c.title}</h1>

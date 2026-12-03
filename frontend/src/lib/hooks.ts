@@ -19,6 +19,35 @@ export function useApi<T>(load: () => Promise<T>, deps: unknown[]) {
   return { data, error, loading, reload: run };
 }
 
+/** Data that stays live: fetched again every `intervalMs` while the page is visible, when the window regains focus or
+ *  the tab comes back, and right after a change made in this browser (the "ferrero:records" event). The last good data
+ *  stays on screen meanwhile; `updatedAt` is when it arrived. */
+export function useLive<T>(load: () => Promise<T>, deps: unknown[], intervalMs = 30_000) {
+  const state = useApi(load, deps);
+  const { reload, data } = state;
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const last = useRef(0);
+  useEffect(() => { if (data) setUpdatedAt(new Date()); }, [data]);
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last.current < 2000) return;  // focus + visibility fire together
+      last.current = Date.now();
+      reload();
+    };
+    const timer = window.setInterval(again, intervalMs);
+    window.addEventListener("focus", again);
+    window.addEventListener("ferrero:records", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", again);
+      window.removeEventListener("ferrero:records", again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [reload, intervalMs]);
+  return { ...state, updatedAt };
+}
+
 /** Width of an element, kept current with a ResizeObserver (charts lay out to their container). */
 export function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
   const ref = useRef<T | null>(null);

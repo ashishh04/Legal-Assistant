@@ -1,7 +1,6 @@
 @echo off
 rem Ferrero case intelligence: starts the web app and opens it in the browser.
-rem The port is FERRERO_PORT (environment or .env), 8000 if unset. Embedded Superset dashboards only show
-rem when Ferrero is opened from an address Superset allows (its frame-ancestors list), such as http://localhost:8090.
+rem The port is FERRERO_PORT (environment or .env), 8000 if unset.
 cd /d "%~dp0"
 
 set "PORT=8000"

@@ -83,13 +83,33 @@
   --viz-surface: #ffffff;
   --viz-grid: #efe8dc;
   --viz-axis: #d5c7b0;
-  --series-1: #2a78d6;
-  --series-2: #eb6834;
-  --series-3: #1baf7a;
-  --series-4: #eda100;
-  --series-5: #e87ba4;
-  --series-6: #008300;
-  --bar: #b07f35;
+  /* Series colours in the brand's theme, in a fixed order: gold, teal, terracotta, slate, rose, violet, olive, plum.
+     Checked with the dataviz validator: worst neighbouring pair under colour blindness ΔE 10.7 (target 8), for full
+     colour vision 18.3 (floor 15); every colour at least 3:1 on the card. A category keeps its colour (charts map
+     names to slots), so a filter never repaints what stays on screen. */
+  --series-1: #b07f35;
+  --series-2: #009591;
+  --series-3: #b44e2e;
+  --series-4: #3164a3;
+  --series-5: #c66177;
+  --series-6: #6953a0;
+  --series-7: #6f8122;
+  --series-8: #934a85;
+  --bar: #b07f35;                /* a single series: slot 1 */
+  /* ordered values (priority, age): one gold hue, light to strong; the light end still 2.35:1 on the card */
+  --ord-1: #d2a061;
+  --ord-2: #ba8335;
+  --ord-3: #9f6700;
+  --ord-4: #804e00;
+  /* how much, in a matrix: near zero recedes to the card; labels in --heat-ink on 1-4, --heat-ink-strong on 5-6 (>= 4.5:1) */
+  --heat-1: #fbf0e4;
+  --heat-2: #eed7bb;
+  --heat-3: #dcb688;
+  --heat-4: #c89758;
+  --heat-5: #9a6718;
+  --heat-6: #7d5002;
+  --heat-ink: #2b1a15;
+  --heat-ink-strong: #ffffff;
 
   /* state */
   --good: #15845a;
@@ -154,13 +174,28 @@
   --viz-surface: #1b120e;
   --viz-grid: #2e211a;
   --viz-axis: #47352a;
-  --series-1: #3987e5;
-  --series-2: #d95926;
-  --series-3: #199e70;
-  --series-4: #c98500;
-  --series-5: #d55181;
-  --series-6: #008300;
+  /* the same eight hues stepped for the chocolate card (validated on #1b120e: worst pair ΔE 10.1, full colour 16.5) */
+  --series-1: #bd9246;
+  --series-2: #27a6a3;
+  --series-3: #d06b4c;
+  --series-4: #6295d4;
+  --series-5: #df7b90;
+  --series-6: #8c76c6;
+  --series-7: #8fa347;
+  --series-8: #b86fa9;
   --bar: #bd9246;
+  --ord-1: #835a20;
+  --ord-2: #a57126;
+  --ord-3: #c48c3f;
+  --ord-4: #dcaa6a;
+  --heat-1: #251e15;
+  --heat-2: #402f1b;
+  --heat-3: #65461d;
+  --heat-4: #896027;
+  --heat-5: #bc863e;
+  --heat-6: #e0a861;
+  --heat-ink: #f3ead9;
+  --heat-ink-strong: #120b08;
 
   /* soft fills and lines are the tone mixed into the card colour, so they stay clean on chocolate, never muddy */
   --good: #3fbf8a;

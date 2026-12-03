@@ -29,7 +29,7 @@ export function Shell() {
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // Deep link from Power BI / Superset: /?case=TM-2024-428[&ask=...] opens the case with Ferrero beside it.
+  // Deep link ("Ask Ferrero" from a dashboard): /?case=TM-2024-428[&ask=...] opens the case with Ferrero beside it.
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const caseId = params.get("case");
